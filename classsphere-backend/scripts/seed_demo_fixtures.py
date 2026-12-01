@@ -19,6 +19,7 @@ import uuid
 from datetime import datetime, date, time, timezone, timedelta
 import psycopg
 from app.core.config import settings
+from app.core.security import get_password_hash
 
 def seed():
     conn_str = f"host={settings.POSTGRES_SERVER} port={settings.POSTGRES_PORT} dbname={settings.POSTGRES_DB} user={settings.MIGRATOR_USER} password={settings.MIGRATOR_PASSWORD}"
@@ -221,6 +222,9 @@ def seed():
                 cur.execute("INSERT INTO sections (id, department_id, batch_id, name) VALUES (%s, %s, %s, 'CSE-B');", (section_b_id, dept_id, batch_id))
 
                 # Seed Exactly 93 Students (47 in CSE-A, 46 in CSE-B)
+                demo_student_password_hash = get_password_hash(
+                    os.getenv("CLASSSPHERE_DEMO_STUDENT_PASSWORD", "ClassSphere@2026")
+                )
                 students_a = []
                 for i in range(1, 48):
                     s_uid = uuid.uuid4()
@@ -231,8 +235,8 @@ def seed():
                     name = f"CSE-A Student {i:02d}"
                     cur.execute("""
                         INSERT INTO users (id, institution_id, department_id, email, full_name, password_hash, is_demo_fixture)
-                        VALUES (%s, %s, %s, %s, %s, '$argon2id$v=19$m=65536,t=3,p=4$dummyhashforseededdemo', true);
-                    """, (s_uid, inst_id, dept_id, email, name))
+                        VALUES (%s, %s, %s, %s, %s, %s, true);
+                    """, (s_uid, inst_id, dept_id, email, name, demo_student_password_hash))
                     cur.execute("INSERT INTO user_roles (user_id, role) VALUES (%s, 'STUDENT');", (s_uid,))
                     cur.execute("""
                         INSERT INTO student_profiles (id, user_id, department_id, section_id, roll_number, enrollment_number, academic_status)
@@ -250,8 +254,8 @@ def seed():
                     name = f"CSE-B Student {i:02d}"
                     cur.execute("""
                         INSERT INTO users (id, institution_id, department_id, email, full_name, password_hash, is_demo_fixture)
-                        VALUES (%s, %s, %s, %s, %s, '$argon2id$v=19$m=65536,t=3,p=4$dummyhashforseededdemo', true);
-                    """, (s_uid, inst_id, dept_id, email, name))
+                        VALUES (%s, %s, %s, %s, %s, %s, true);
+                    """, (s_uid, inst_id, dept_id, email, name, demo_student_password_hash))
                     cur.execute("INSERT INTO user_roles (user_id, role) VALUES (%s, 'STUDENT');", (s_uid,))
                     cur.execute("""
                         INSERT INTO student_profiles (id, user_id, department_id, section_id, roll_number, enrollment_number, academic_status)

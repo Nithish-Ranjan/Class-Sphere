@@ -32,6 +32,14 @@ export function getStoredRefreshToken(): string | null {
   return localStorage.getItem(CLASSSPHERE_KEYS.REFRESH_TOKEN) || sessionStorage.getItem(CLASSSPHERE_KEYS.REFRESH_TOKEN);
 }
 
+function getActiveStorage(): Storage {
+  const localMode = localStorage.getItem(CLASSSPHERE_KEYS.STORAGE_MODE);
+  if (localMode === 'local' || localStorage.getItem(CLASSSPHERE_KEYS.REFRESH_TOKEN) || localStorage.getItem(CLASSSPHERE_KEYS.ACCESS_TOKEN)) {
+    return localStorage;
+  }
+  return sessionStorage;
+}
+
 export function getStoredUser(): User | null {
   const raw = localStorage.getItem(CLASSSPHERE_KEYS.USER) || sessionStorage.getItem(CLASSSPHERE_KEYS.USER);
   if (!raw) return null;
@@ -62,10 +70,25 @@ export function storeAuthData(
   target.setItem(CLASSSPHERE_KEYS.STORAGE_MODE, rememberMe ? 'local' : 'session');
 }
 
+export function storeRotatedTokens(
+  accessToken: string,
+  refreshToken: string,
+  user?: User
+): void {
+  const target = getActiveStorage();
+  const isLocal = target === localStorage;
+  target.setItem(CLASSSPHERE_KEYS.ACCESS_TOKEN, accessToken);
+  target.setItem(CLASSSPHERE_KEYS.REFRESH_TOKEN, refreshToken);
+  target.setItem(CLASSSPHERE_KEYS.STORAGE_MODE, isLocal ? 'local' : 'session');
+  if (user) {
+    target.setItem(CLASSSPHERE_KEYS.USER, JSON.stringify(user));
+  }
+}
+
 export function updateStoredUser(user: User): void {
-  if (localStorage.getItem(CLASSSPHERE_KEYS.ACCESS_TOKEN)) {
+  if (localStorage.getItem(CLASSSPHERE_KEYS.ACCESS_TOKEN) || localStorage.getItem(CLASSSPHERE_KEYS.REFRESH_TOKEN)) {
     localStorage.setItem(CLASSSPHERE_KEYS.USER, JSON.stringify(user));
-  } else if (sessionStorage.getItem(CLASSSPHERE_KEYS.ACCESS_TOKEN)) {
+  } else if (sessionStorage.getItem(CLASSSPHERE_KEYS.ACCESS_TOKEN) || sessionStorage.getItem(CLASSSPHERE_KEYS.REFRESH_TOKEN)) {
     sessionStorage.setItem(CLASSSPHERE_KEYS.USER, JSON.stringify(user));
   }
 }
@@ -81,6 +104,10 @@ export function clearAuthStorage(): void {
   sessionStorage.removeItem(CLASSSPHERE_KEYS.REFRESH_TOKEN);
   sessionStorage.removeItem(CLASSSPHERE_KEYS.USER);
   sessionStorage.removeItem(CLASSSPHERE_KEYS.STORAGE_MODE);
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('classsphere:auth-cleared'));
+  }
 }
 
 export const api = axios.create({
@@ -89,6 +116,38 @@ export const api = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+let refreshInFlight: Promise<AuthResponse> | null = null;
+
+export async function refreshSessionTokens(): Promise<AuthResponse> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) {
+    clearAuthStorage();
+    return Promise.reject(new Error('No refresh token available'));
+  }
+
+  refreshInFlight = axios
+    .post<AuthResponse>(`${api.defaults.baseURL}/auth/refresh`, {
+      refresh_token: refreshToken,
+    })
+    .then((res) => {
+      storeRotatedTokens(res.data.access_token, res.data.refresh_token, res.data.user);
+      return res.data;
+    })
+    .catch((err) => {
+      clearAuthStorage();
+      throw err;
+    })
+    .finally(() => {
+      refreshInFlight = null;
+    });
+
+  return refreshInFlight;
+}
 
 api.interceptors.request.use((config) => {
   const token = getStoredAccessToken();
@@ -102,30 +161,26 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    const requestUrl: string = originalRequest?.url || '';
+    const isAuthAttempt =
+      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/refresh');
+
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthAttempt) {
       originalRequest._retry = true;
       const refreshToken = getStoredRefreshToken();
       if (refreshToken) {
         try {
-          const res = await axios.post<AuthResponse>(`${api.defaults.baseURL}/auth/refresh`, {
-            refresh_token: refreshToken,
-          });
-          const newAccess = res.data.access_token;
-          const newRefresh = res.data.refresh_token;
-          const isLocal = !!localStorage.getItem(CLASSSPHERE_KEYS.ACCESS_TOKEN);
-          const target = isLocal ? localStorage : sessionStorage;
-          target.setItem(CLASSSPHERE_KEYS.ACCESS_TOKEN, newAccess);
-          target.setItem(CLASSSPHERE_KEYS.REFRESH_TOKEN, newRefresh);
-          if (res.data.user) {
-            target.setItem(CLASSSPHERE_KEYS.USER, JSON.stringify(res.data.user));
-          }
+          const refreshed = await refreshSessionTokens();
           if (originalRequest.headers) {
-            originalRequest.headers.Authorization = `Bearer ${newAccess}`;
+            originalRequest.headers.Authorization = `Bearer ${refreshed.access_token}`;
           }
           return api(originalRequest);
-        } catch {
+        } catch (refreshError) {
           clearAuthStorage();
-          window.location.href = '/login';
+          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
+          return Promise.reject(refreshError);
         }
       } else {
         clearAuthStorage();

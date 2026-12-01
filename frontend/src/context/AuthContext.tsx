@@ -3,11 +3,11 @@ import { User, Role } from '../types';
 import {
   authApi,
   getStoredAccessToken,
-  getStoredUser,
+  getStoredRefreshToken,
+  refreshSessionTokens,
   storeAuthData,
   updateStoredUser,
   clearAuthStorage,
-  CLASSSPHERE_KEYS,
 } from '../services/api';
 
 export const DEMO_PERSONA_PASSWORD = 'ClassSphere@2026';
@@ -15,14 +15,14 @@ export const DEMO_PERSONA_PASSWORD = 'ClassSphere@2026';
 export const DEMO_PERSONAS: Record<'student' | 'faculty' | 'hod', User> = {
   student: {
     id: 101,
-    email: 'student@classsphere.edu',
-    institutional_id: 'STU-2026-0842',
-    full_name: 'Rahul Sharma',
+    email: 'student.a01@demo.classsphere.edu',
+    institutional_id: '24CS-A01',
+    full_name: 'CSE-A Student 01',
     role: 'STUDENT',
     department: 'Computer Science & Engineering',
     section: 'CSE-A',
     is_active: true,
-    is_phone_verified: true,
+    is_phone_verified: false,
     is_demo: true,
   },
   faculty: {
@@ -61,53 +61,72 @@ interface AuthContextType {
     institution_code?: string,
     selected_role?: string
   ) => Promise<User>;
-  loginAsDemoPersona: (personaKey: 'student' | 'faculty' | 'hod') => Promise<void>;
+  loginAsDemoPersona: (personaKey: 'student' | 'faculty' | 'hod') => Promise<User>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(() => {
-    // Support URL param for testing / preview e.g. ?demo=student
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const demoParam = params.get('demo') as 'student' | 'faculty' | 'hod' | null;
-      if (demoParam && DEMO_PERSONAS[demoParam]) {
-        localStorage.setItem(CLASSSPHERE_KEYS.USER, JSON.stringify(DEMO_PERSONAS[demoParam]));
-        return DEMO_PERSONAS[demoParam];
-      }
-    } catch {
-      // Ignore in non-browser env
-    }
-
-    return getStoredUser();
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [sessionValidated, setSessionValidated] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    // If it's a demo persona saved locally, retain it
-    if (user?.is_demo) {
-      setLoading(false);
-      return;
-    }
+    let isMounted = true;
 
-    const token = getStoredAccessToken();
-    if (token) {
-      authApi
-        .getMe()
-        .then((userData) => {
+    const handleAuthCleared = () => {
+      if (!isMounted) return;
+      setUser(null);
+      setSessionValidated(false);
+    };
+    window.addEventListener('classsphere:auth-cleared', handleAuthCleared);
+
+    const initSession = async () => {
+      const accessToken = getStoredAccessToken();
+      const refreshToken = getStoredRefreshToken();
+
+      if (!accessToken && !refreshToken) {
+        clearAuthStorage();
+        if (isMounted) {
+          setUser(null);
+          setSessionValidated(false);
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        // Refresh-token-first when access token is missing while a refresh token exists
+        if (!accessToken && refreshToken) {
+          await refreshSessionTokens();
+        }
+
+        const userData = await authApi.getMe();
+        if (isMounted) {
           setUser(userData);
           updateStoredUser(userData);
-        })
-        .catch(() => {
+          setSessionValidated(true);
+        }
+      } catch {
+        clearAuthStorage();
+        if (isMounted) {
           setUser(null);
-          clearAuthStorage();
-        })
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+          setSessionValidated(false);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    initSession();
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener('classsphere:auth-cleared', handleAuthCleared);
+    };
   }, []);
 
   const loginWithCredentials = async (
@@ -126,44 +145,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
     storeAuthData(data.access_token, data.refresh_token, data.user, remember_me);
     setUser(data.user);
+    setSessionValidated(true);
     return data.user;
   };
 
-  const loginAsDemoPersona = async (personaKey: 'student' | 'faculty' | 'hod') => {
+  const loginAsDemoPersona = async (personaKey: 'student' | 'faculty' | 'hod'): Promise<User> => {
     const persona = DEMO_PERSONAS[personaKey];
-    // Sign in against the ClassSphere API so the console loads real tenant data.
-    // Only when the API is unreachable do we fall back to the offline persona,
-    // which is labelled as unaudited demo mode in the UI.
     try {
       const data = await authApi.login(persona.email, DEMO_PERSONA_PASSWORD, false, 'INST-DEMO');
       storeAuthData(data.access_token, data.refresh_token, data.user, false);
       setUser(data.user);
-      return;
-    } catch {
+      setSessionValidated(true);
+      return data.user;
+    } catch (error) {
       clearAuthStorage();
-      localStorage.setItem(CLASSSPHERE_KEYS.USER, JSON.stringify(persona));
-      setUser(persona);
+      setUser(null);
+      setSessionValidated(false);
+      throw error;
     }
   };
 
   const logout = async () => {
-    if (!user?.is_demo) {
-      try {
-        await authApi.logout();
-      } catch {
-        // Ignore offline error
-      }
+    try {
+      await authApi.logout();
+    } catch {
+      // Ignore offline error
+    } finally {
+      clearAuthStorage();
+      setUser(null);
+      setSessionValidated(false);
     }
-    clearAuthStorage();
-    setUser(null);
   };
+
+  const hasAccessToken = Boolean(getStoredAccessToken());
 
   return (
     <AuthContext.Provider
       value={{
         user,
         role: user?.role ?? null,
-        isAuthenticated: !!user,
+        isAuthenticated: Boolean(user && sessionValidated && hasAccessToken),
         loading,
         loginWithCredentials,
         loginAsDemoPersona,

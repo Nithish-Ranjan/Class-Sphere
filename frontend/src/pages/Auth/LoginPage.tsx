@@ -82,13 +82,11 @@ export const LoginPage: React.FC = () => {
         setSelectedRole(roles[0]);
         setErrorMessage(null);
       } else {
-        const serverMessage =
-          err.response?.data?.error?.message ||
-          err.response?.data?.detail ||
-          (typeof err.response?.data?.error === 'string' ? err.response?.data?.error : null);
         setErrorMessage(
-          serverMessage ||
-            'Upstream authentication service is not connected. For local preview, please use the Institutional Sandbox Personas below.'
+          formatAuthError(
+            err,
+            'Authentication failed. Please check your institutional credentials and try again.'
+          )
         );
       }
     } finally {
@@ -96,17 +94,36 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  function formatAuthError(err: any, fallbackMessage: string): string {
+    if (!err?.response) {
+      return 'Unable to reach the ClassSphere authentication server. Please verify the backend service is running and try again.';
+    }
+    const serverMessage =
+      err.response?.data?.error?.message ||
+      err.response?.data?.detail ||
+      (typeof err.response?.data?.error === 'string' ? err.response.data.error : null);
+    return serverMessage || fallbackMessage;
+  }
+
   const handleSelectPersona = async (roleKey: 'student' | 'faculty' | 'hod') => {
     setErrorMessage(null);
     setIsLoading(true);
     try {
-      await loginAsDemoPersona(roleKey);
+      const authenticatedUser = await loginAsDemoPersona(roleKey);
+      if (authenticatedUser.role === 'STUDENT') navigate('/student/overview');
+      else if (authenticatedUser.role === 'FACULTY') navigate('/faculty/overview');
+      else if (authenticatedUser.role === 'HOD') navigate('/hod/overview');
+      else navigate('/student/overview');
+    } catch (err: any) {
+      setErrorMessage(
+        formatAuthError(
+          err,
+          'Demo session authentication failed. Please verify backend credentials or try again.'
+        )
+      );
     } finally {
       setIsLoading(false);
     }
-    if (roleKey === 'student') navigate('/student/overview');
-    else if (roleKey === 'faculty') navigate('/faculty/overview');
-    else if (roleKey === 'hod') navigate('/hod/overview');
   };
 
   return (
@@ -353,14 +370,14 @@ export const LoginPage: React.FC = () => {
               <div className="mb-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-text-primary">
-                    Simulated Sandbox Demo Sessions
+                    Institutional Sandbox Demo Sessions
                   </span>
                   <span className="text-[10px] font-mono text-teal bg-teal/10 px-2 py-0.5 rounded border border-teal/20">
-                    Evaluation Demo
+                    INST-DEMO
                   </span>
                 </div>
                 <p className="text-[11px] text-text-muted mt-1 leading-normal">
-                  Select a persona below to explore the respective portal interface in simulated demo mode. These sessions do not connect to production authentication servers.
+                  Authenticate directly against the INST-DEMO sandbox tenant to explore live role consoles with real JWT-secured sessions.
                 </p>
               </div>
 
@@ -368,8 +385,9 @@ export const LoginPage: React.FC = () => {
                 {/* Student Persona */}
                 <button
                   type="button"
+                  disabled={isLoading}
                   onClick={() => handleSelectPersona('student')}
-                  className="w-full p-2.5 rounded-xl bg-surface-raised hover:bg-surface-raised/80 border border-glass-border flex items-center justify-between transition-colors focus-ring text-left"
+                  className="w-full p-2.5 rounded-xl bg-surface-raised hover:bg-surface-raised/80 border border-glass-border flex items-center justify-between transition-colors focus-ring text-left disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-teal/10 text-teal flex items-center justify-center">
@@ -380,7 +398,7 @@ export const LoginPage: React.FC = () => {
                         {DEMO_PERSONAS.student.full_name}
                       </p>
                       <p className="text-[10px] font-mono text-text-muted">
-                        Simulated Student Demo · {DEMO_PERSONAS.student.section}
+                        Authenticated Student Demo · {DEMO_PERSONAS.student.institutional_id} · {DEMO_PERSONAS.student.section}
                       </p>
                     </div>
                   </div>
@@ -390,8 +408,9 @@ export const LoginPage: React.FC = () => {
                 {/* Faculty Persona */}
                 <button
                   type="button"
+                  disabled={isLoading}
                   onClick={() => handleSelectPersona('faculty')}
-                  className="w-full p-2.5 rounded-xl bg-surface-raised hover:bg-surface-raised/80 border border-glass-border flex items-center justify-between transition-colors focus-ring text-left"
+                  className="w-full p-2.5 rounded-xl bg-surface-raised hover:bg-surface-raised/80 border border-glass-border flex items-center justify-between transition-colors focus-ring text-left disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-700 flex items-center justify-center">
@@ -412,8 +431,9 @@ export const LoginPage: React.FC = () => {
                 {/* HOD Persona */}
                 <button
                   type="button"
+                  disabled={isLoading}
                   onClick={() => handleSelectPersona('hod')}
-                  className="w-full p-2.5 rounded-xl bg-surface-raised hover:bg-surface-raised/80 border border-glass-border flex items-center justify-between transition-colors focus-ring text-left"
+                  className="w-full p-2.5 rounded-xl bg-surface-raised hover:bg-surface-raised/80 border border-glass-border flex items-center justify-between transition-colors focus-ring text-left disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-800 flex items-center justify-center">
