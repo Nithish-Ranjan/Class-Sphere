@@ -1,55 +1,38 @@
 """
-Notifications API Endpoints.
-Provides user notification retrieval and read status updates.
+Notification inbox endpoints (per-user, RLS enforced by ``app.current_user_id``).
 """
-from uuid import UUID
-from fastapi import APIRouter, Depends, Query, status
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import AuthenticatedUser, get_authenticated_db_session, get_current_user
-from app.schemas.student import NotificationListResponse, NotificationResponse
-from app.services.student_service import student_service
+from app.core.dependencies import AuthenticatedUser, get_current_active_user, get_authenticated_db_session
+from app.services import portal_service
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 
-@router.get(
-    "",
-    response_model=NotificationListResponse,
-    status_code=status.HTTP_200_OK,
-    summary="User Notifications",
-)
-async def get_user_notifications(
+@router.get("", summary="List the signed-in user's notifications")
+async def list_notifications(
     limit: int = Query(50, ge=1, le=100),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_active_user),
     session: AsyncSession = Depends(get_authenticated_db_session),
-) -> NotificationListResponse:
-    """
-    Returns notifications and unread count for the authenticated user.
-    """
-    return await student_service.get_student_notifications(
-        session=session,
-        user_id=current_user.id,
-        limit=limit,
-    )
+) -> Dict[str, Any]:
+    return await portal_service.list_notifications(session, user, limit=limit)
 
 
-@router.patch(
-    "/{notification_id}/read",
-    response_model=NotificationResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Mark Notification as Read",
-)
-async def mark_notification_read(
-    notification_id: UUID,
-    current_user: AuthenticatedUser = Depends(get_current_user),
+@router.patch("/{notification_id}/read", summary="Mark one notification as read")
+async def mark_read(
+    notification_id: str,
+    user: AuthenticatedUser = Depends(get_current_active_user),
     session: AsyncSession = Depends(get_authenticated_db_session),
-) -> NotificationResponse:
-    """
-    Marks a notification as read.
-    """
-    return await student_service.mark_notification_read(
-        session=session,
-        user_id=current_user.id,
-        notification_id=notification_id,
-    )
+) -> Dict[str, Any]:
+    return await portal_service.mark_notification_read(session, user, notification_id)
+
+
+@router.post("/read-all", summary="Mark every notification as read")
+async def mark_all_read(
+    user: AuthenticatedUser = Depends(get_current_active_user),
+    session: AsyncSession = Depends(get_authenticated_db_session),
+) -> Dict[str, Any]:
+    return await portal_service.mark_all_notifications_read(session, user)
