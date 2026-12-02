@@ -95,13 +95,16 @@ export const LoginPage: React.FC = () => {
   };
 
   function formatAuthError(err: any, fallbackMessage: string): string {
-    if (!err?.response) {
-      return 'Unable to reach the ClassSphere authentication server. Please verify the backend service is running and try again.';
-    }
     const serverMessage =
-      err.response?.data?.error?.message ||
-      err.response?.data?.detail ||
-      (typeof err.response?.data?.error === 'string' ? err.response.data.error : null);
+      err?.response?.data?.error?.message ||
+      err?.response?.data?.detail ||
+      (typeof err?.response?.data?.error === 'string' ? err.response.data.error : null);
+    if (!err?.response || err.response.status >= 500) {
+      return (
+        serverMessage ||
+        'Unable to reach the ClassSphere authentication server. Please verify the backend service is running and try again.'
+      );
+    }
     return serverMessage || fallbackMessage;
   }
 
@@ -421,7 +424,7 @@ export const LoginPage: React.FC = () => {
                         {DEMO_PERSONAS.faculty.full_name}
                       </p>
                       <p className="text-[10px] font-mono text-text-muted">
-                        Simulated Faculty Demo · CSE Dept
+                        Authenticated Faculty Demo · {DEMO_PERSONAS.faculty.institutional_id} · CSE Dept
                       </p>
                     </div>
                   </div>
@@ -444,7 +447,7 @@ export const LoginPage: React.FC = () => {
                         {DEMO_PERSONAS.hod.full_name}
                       </p>
                       <p className="text-[10px] font-mono text-text-muted">
-                        Simulated HOD Demo · Department Head
+                        Authenticated HOD Demo · CSE Department Head
                       </p>
                     </div>
                   </div>

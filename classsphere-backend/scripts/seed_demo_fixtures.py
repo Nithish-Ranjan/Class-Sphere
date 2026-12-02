@@ -143,11 +143,14 @@ def seed():
                 print("Created CSE department.")
 
                 # 4. Insert HOD & Faculty Users
+                demo_staff_password_hash = get_password_hash(
+                    os.getenv("CLASSSPHERE_DEMO_STAFF_PASSWORD", "ClassSphere@2026")
+                )
                 hod_user_id = uuid.UUID("a0a80123-0000-0000-0000-000000000001")
                 cur.execute("""
                     INSERT INTO users (id, institution_id, department_id, email, full_name, password_hash, is_demo_fixture)
-                    VALUES (%s, %s, %s, 'hod.cse@demo.classsphere.edu', 'Dr. Alan Turing', '$argon2id$v=19$m=65536,t=3,p=4$dummyhashforseededdemo', true);
-                """, (hod_user_id, inst_id, dept_id))
+                    VALUES (%s, %s, %s, 'hod.cse@demo.classsphere.edu', 'Dr. Alan Turing', %s, true);
+                """, (hod_user_id, inst_id, dept_id, demo_staff_password_hash))
                 cur.execute("INSERT INTO user_roles (user_id, role) VALUES (%s, 'HOD');", (hod_user_id,))
 
                 faculty_members = [
@@ -161,10 +164,15 @@ def seed():
                 for name, email, code, designation in faculty_members:
                     f_uid = uuid.uuid4()
                     f_pid = uuid.uuid4()
+                    fac_hash = (
+                        demo_staff_password_hash
+                        if email == "prof.sharma@demo.classsphere.edu"
+                        else "$argon2id$v=19$m=65536,t=3,p=4$dummyhashforseededdemo"
+                    )
                     cur.execute("""
                         INSERT INTO users (id, institution_id, department_id, email, full_name, password_hash, is_demo_fixture)
-                        VALUES (%s, %s, %s, %s, %s, '$argon2id$v=19$m=65536,t=3,p=4$dummyhashforseededdemo', true);
-                    """, (f_uid, inst_id, dept_id, email, name))
+                        VALUES (%s, %s, %s, %s, %s, %s, true);
+                    """, (f_uid, inst_id, dept_id, email, name, fac_hash))
                     cur.execute("INSERT INTO user_roles (user_id, role) VALUES (%s, 'FACULTY');", (f_uid,))
                     cur.execute("""
                         INSERT INTO faculty_profiles (id, user_id, department_id, employee_code, designation, max_weekly_hours)
