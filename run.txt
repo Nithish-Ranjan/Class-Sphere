@@ -1,0 +1,97 @@
+================================================================================
+CLASS SPHERE (HOD MODULE) - WINDOWS POWERSHELL RUN GUIDE
+================================================================================
+
+Use Windows PowerShell inside the root project folder:
+  n:\CODE\PROJECTS\MP\class-sphere
+
+You will use TWO PowerShell terminals:
+  - Terminal 1: Setup, database migrations, backend tests, and FastAPI server
+  - Terminal 2: Frontend installation, build check, and Vite dev server
+
+--------------------------------------------------------------------------------
+1. ENVIRONMENT SETUP (Terminal 1 - from class-sphere\)
+--------------------------------------------------------------------------------
+Copy-Item backend\.env.example backend\.env -Force
+Copy-Item frontend\.env.example frontend\.env -Force
+
+# Ensure backend\.env has your PostgreSQL credentials and Gemini API key:
+#   DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/class_sphere
+#   GEMINI_API_KEY=your-gemini-api-key-here
+#   GEMINI_MODEL=gemini-3.1-flash-lite
+#   GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
+
+--------------------------------------------------------------------------------
+2. BACKEND INSTALLATION (Terminal 1)
+--------------------------------------------------------------------------------
+Set-Location backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+--------------------------------------------------------------------------------
+3. DATABASE SETUP & MIGRATIONS (Terminal 1 - inside class-sphere\backend)
+--------------------------------------------------------------------------------
+# Create the PostgreSQL database if it does not already exist:
+.\.venv\Scripts\python.exe -c "import psycopg; conn = psycopg.connect('postgresql://postgres:postgres@localhost:5432/postgres', autocommit=True); cur = conn.cursor(); cur.execute('SELECT 1 FROM pg_database WHERE datname = %s', ('class_sphere',)); exists = cur.fetchone(); (not exists) and cur.execute('CREATE DATABASE class_sphere'); conn.close(); print('Database class_sphere ready')"
+
+# Apply Alembic migrations:
+.\.venv\Scripts\alembic.exe upgrade head
+
+# Seed academic years, semesters, departments, classes, sections & faculty:
+.\.venv\Scripts\python.exe -m app.scripts.seed_academic
+
+# Initialize the first HOD account (prompts securely for email, name, password):
+.\.venv\Scripts\python.exe -m app.scripts.init_hod
+
+--------------------------------------------------------------------------------
+4. FRONTEND INSTALLATION (Terminal 2 - from class-sphere\)
+--------------------------------------------------------------------------------
+Set-Location frontend
+npm install
+
+--------------------------------------------------------------------------------
+5. TEST FROM A FRESH SETUP
+--------------------------------------------------------------------------------
+# In Terminal 1 (inside class-sphere\backend):
+.\.venv\Scripts\pytest.exe -v
+
+# In Terminal 2 (inside class-sphere\frontend):
+npm run build
+
+--------------------------------------------------------------------------------
+6. START THE APPLICATION SERVERS
+--------------------------------------------------------------------------------
+# Terminal 1 (inside class-sphere\backend) - Start FastAPI Backend:
+.\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000 --reload
+
+# Terminal 2 (inside class-sphere\frontend) - Start Vite Frontend:
+npm run dev
+
+--------------------------------------------------------------------------------
+7. VERIFY IN BROWSER
+--------------------------------------------------------------------------------
+1. Open http://localhost:5173 in your browser.
+2. Verify the split-screen login page and animated classroom illustration.
+3. Sign in with the HOD account you initialized in Step 3.
+4. Inspect Overview, Faculty, and Classes & Sections pages.
+5. Open Timetable Management, select Academic Year / Semester / Department /
+   Class / Section, upload a JPG/PNG/PDF timetable, and click
+   "Extract & Verify with Gemini AI".
+6. Review the side-by-side original file and editable structured schedule,
+   correct any missing or uncertain fields, click "Re-Verify Schedule", confirm
+   the status is "Verified", check the HOD approval box, and publish.
+7. Upload a revised version, verify previous versions and reports are preserved,
+   log out, and confirm /dashboard redirects back to /login.
+
+
+
+
+
+
+START THE APPLICATION SERVERS
+--------------------------------------------------------------------------------
+# Terminal 1 (inside class-sphere\backend) - Start FastAPI Backend:
+.\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000 --reload
+
+# Terminal 2 (inside class-sphere\frontend) - Start Vite Frontend:
+npm run dev

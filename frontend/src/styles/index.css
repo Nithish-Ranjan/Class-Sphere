@@ -1,0 +1,153 @@
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: rgb(var(--color-bg-canvas));
+    color: rgb(var(--color-text-primary));
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    min-height: 100%;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+    letter-spacing: -0.015em;
+  }
+}
+
+@layer components {
+  .card-surface {
+    @apply bg-surface border border-border-subtle rounded-card shadow-card;
+  }
+
+  .card-elevated {
+    @apply bg-surface border border-border-subtle rounded-card shadow-elevated;
+  }
+
+  .btn-base {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-control px-4 py-2 text-sm font-semibold transition-all duration-200 focus:outline-none focus-visible:shadow-focus active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100;
+  }
+
+  .btn-primary {
+    @apply btn-base bg-brand-gold text-white hover:bg-brand-gold-hover hover:-translate-y-[0.5px] shadow-sm;
+  }
+
+  .btn-accent {
+    @apply btn-base bg-brand-amber text-white hover:bg-brand-amber-hover hover:-translate-y-[0.5px] shadow-sm;
+  }
+
+  .btn-secondary {
+    @apply btn-base bg-surface-elevated text-ink-primary border border-border-strong hover:bg-surface-muted;
+  }
+
+  .btn-ghost {
+    @apply btn-base text-ink-secondary hover:bg-surface-elevated hover:text-ink-primary;
+  }
+
+  .input-control {
+    @apply w-full min-h-[42px] rounded-control border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted transition-all duration-200 focus:border-brand-gold focus:outline-none focus:shadow-focus disabled:bg-surface-elevated disabled:cursor-not-allowed;
+  }
+
+  .select-control {
+    @apply input-control pr-9 cursor-pointer;
+  }
+
+  .label-text {
+    @apply block text-xs font-semibold uppercase tracking-wider text-ink-secondary mb-1.5;
+  }
+
+  .nav-link-item {
+    @apply inline-flex min-h-[38px] items-center gap-2 rounded-control px-3 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap;
+  }
+
+  .nav-link-active {
+    @apply bg-brand-soft text-brand-gold-hover font-semibold border border-brand-gold/25;
+  }
+
+  .nav-link-idle {
+    @apply text-ink-secondary hover:bg-surface-elevated hover:text-ink-primary;
+  }
+}
+
+/* Subtle Login & Platform Workflow Animations */
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes workflowCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes flowPulse {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes softGlow {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.anim-panel-enter {
+  animation: panelEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-workflow-enter {
+  animation: workflowCardEnter 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-flow-dash {
+  stroke-dasharray: 6 6;
+  animation: flowPulse 1.8s linear infinite;
+}
+
+.anim-soft-glow {
+  animation: softGlow 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-panel-enter,
+  .anim-workflow-enter,
+  .anim-flow-dash,
+  .anim-soft-glow {
+    animation: none !important;
+  }
+
+  .btn-base,
+  .btn-primary,
+  .btn-accent,
+  .input-control {
+    transition: none !important;
+    transform: none !important;
+  }
+}

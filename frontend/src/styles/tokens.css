@@ -1,0 +1,115 @@
+/* ============================================================================
+   Class Sphere Design System Tokens (Bright / Light Academic Themes)
+   RGB channel format enables full Tailwind opacity-modifier support (/25, /50, etc.)
+   Palette: Deep Navy Blue primary, Teal/Emerald actions & success, Warm Ivory
+   backgrounds, Soft Slate secondary ink, and Subtle Gold highlights.
+   ============================================================================ */
+
+:root,
+[data-theme='hod'] {
+  color-scheme: light;
+
+  /* Surface & Canvas Palette (Warm Ivory & Crisp Elevated White) */
+  --color-bg-canvas: 247 246 242;         /* #F7F6F2 */
+  --color-bg-surface: 255 255 255;        /* #FFFFFF */
+  --color-bg-elevated: 239 236 229;       /* #EFECE5 */
+  --color-bg-muted: 228 223 212;          /* #E4DFD4 */
+
+  /* Ink / Typography Palette (Deep Navy Ink & Soft Slate) */
+  --color-text-primary: 20 33 61;         /* #14213D */
+  --color-text-secondary: 71 85 105;      /* #475569 */
+  --color-text-muted: 100 116 139;        /* #64748B */
+
+  /* Brand Primary (Deep Academic Navy) */
+  --color-brand-primary: 27 54 93;        /* #1B365D */
+  --color-brand-primary-hover: 18 38 67;  /* #122643 */
+  --color-brand-soft: 232 238 246;        /* #E8EEF6 */
+
+  /* Action Accent (Deep Emerald / Teal) */
+  --color-accent-primary: 15 118 110;     /* #0F766E */
+  --color-accent-hover: 17 94 89;         /* #115E59 */
+  --color-accent-soft: 230 244 241;       /* #E6F4F1 */
+
+  /* Subtle Academic Gold Highlight */
+  --color-highlight-gold: 180 131 39;     /* #B48327 */
+  --color-highlight-gold-soft: 251 245 230; /* #FBF5E6 */
+
+  /* Borders & Dividers */
+  --color-border-subtle: 226 224 216;     /* #E2E0D8 */
+  --color-border-strong: 199 196 184;     /* #C7C4B8 */
+
+  /* Semantic Status Palette */
+  --color-status-success: 4 120 87;       /* #047857 */
+  --color-status-success-bg: 232 246 240; /* #E8F6F0 */
+  --color-status-warning: 180 83 9;       /* #B45309 */
+  --color-status-warning-bg: 254 243 226; /* #FEF3E2 */
+  --color-status-danger: 185 28 28;       /* #B91C1C */
+  --color-status-danger-bg: 254 236 236;  /* #FEECEC */
+  --color-status-info: 29 78 216;         /* #1D4ED8 */
+  --color-status-info-bg: 235 242 254;    /* #EBF2FE */
+
+  /* Spacing, Radii & Elevation */
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --space-section: 2rem;
+  --space-card: 1.5rem;
+  --shadow-card: 0 2px 10px rgba(20, 33, 61, 0.05), 0 1px 3px rgba(20, 33, 61, 0.04);
+  --shadow-elevated: 0 14px 36px rgba(20, 33, 61, 0.12), 0 4px 12px rgba(20, 33, 61, 0.06);
+  --shadow-focus: 0 0 0 3px rgba(27, 54, 93, 0.22);
+}
+
+/* Faculty Portal Identity (Cool Ivory, Deep Teal Primary, Deep Navy Accent, Gold Highlights) */
+[data-theme='teacher'] {
+  color-scheme: light;
+  --color-bg-canvas: 244 247 246;         /* #F4F7F6 */
+  --color-bg-surface: 255 255 255;        /* #FFFFFF */
+  --color-bg-elevated: 234 240 239;       /* #EAF0EF */
+  --color-bg-muted: 218 228 226;          /* #DAE4E2 */
+
+  --color-text-primary: 20 33 61;         /* #14213D */
+  --color-text-secondary: 71 85 105;      /* #475569 */
+  --color-text-muted: 100 116 139;        /* #64748B */
+
+  --color-brand-primary: 13 110 110;      /* #0D6E6E */
+  --color-brand-primary-hover: 10 86 86;  /* #0A5656 */
+  --color-brand-soft: 229 243 242;        /* #E5F3F2 */
+
+  --color-accent-primary: 27 54 93;       /* #1B365D */
+  --color-accent-hover: 18 38 67;         /* #122643 */
+  --color-accent-soft: 232 238 246;       /* #E8EEF6 */
+
+  --color-highlight-gold: 180 131 39;     /* #B48327 */
+  --color-highlight-gold-soft: 251 245 230; /* #FBF5E6 */
+
+  --color-border-subtle: 216 226 224;     /* #D8E2E0 */
+  --color-border-strong: 186 200 198;     /* #BAC8C6 */
+  --shadow-focus: 0 0 0 3px rgba(13, 110, 110, 0.22);
+}
+
+/* Student Portal Identity (Soft Alabaster, Academic Cobalt Navy Primary, Emerald Accent, Gold Highlights) */
+[data-theme='student'] {
+  color-scheme: light;
+  --color-bg-canvas: 245 247 250;         /* #F5F7FA */
+  --color-bg-surface: 255 255 255;        /* #FFFFFF */
+  --color-bg-elevated: 235 240 247;       /* #EBF0F7 */
+  --color-bg-muted: 220 228 240;          /* #DCE4F0 */
+
+  --color-text-primary: 20 33 61;         /* #14213D */
+  --color-text-secondary: 71 85 105;      /* #475569 */
+  --color-text-muted: 100 116 139;        /* #64748B */
+
+  --color-brand-primary: 30 58 138;       /* #1E3A8A */
+  --color-brand-primary-hover: 23 45 107; /* #172D6B */
+  --color-brand-soft: 232 238 250;        /* #E8EEFA */
+
+  --color-accent-primary: 15 118 110;     /* #0F766E */
+  --color-accent-hover: 17 94 89;         /* #115E59 */
+  --color-accent-soft: 230 244 241;       /* #E6F4F1 */
+
+  --color-highlight-gold: 180 131 39;     /* #B48327 */
+  --color-highlight-gold-soft: 251 245 230; /* #FBF5E6 */
+
+  --color-border-subtle: 218 225 236;     /* #DAE1EC */
+  --color-border-strong: 188 199 216;     /* #BCC7D8 */
+  --shadow-focus: 0 0 0 3px rgba(30, 58, 138, 0.22);
+}
