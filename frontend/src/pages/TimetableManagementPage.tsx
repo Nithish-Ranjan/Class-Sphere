@@ -39,7 +39,10 @@ import {
 
 const FAILURE_CATEGORY_LABELS: Record<string, string> = {
   invalid_api_key: 'Invalid API Key',
+  quota_exceeded: 'Quota Exceeded',
   rate_limited: 'Rate Limited',
+  network_error: 'Network Unreachable',
+  model_not_found: 'Model Unavailable',
   service_unavailable: 'Service Unavailable',
   timeout: 'AI Timeout',
   invalid_response: 'Unreadable / Invalid Response',
