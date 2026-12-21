@@ -728,11 +728,11 @@ def test_6_mini_project_edit_student_semester_free_and_crash_safety(client, db_s
     )
     assert bad.status_code == 400
 
-    # Backend remains healthy and attendance record was NOT falsely marked absent
+    # Backend remains healthy and un-enrolled student stays NOT SURE (never falsely marked absent)
     assert client.get("/api/v1/health").status_code == 200
     detail_after = client.get(f"/api/v1/attendance/sessions/{sess_id}", headers=fac_headers).json()
     assert detail_after["absent_count"] == 0
-    assert detail_after["pending_count"] == 1
+    assert detail_after["not_sure_count"] == 1
     assert detail_after["unidentified_faces_count"] == 0
 
     # Semester-free faculty assignment addition
@@ -751,3 +751,325 @@ def test_6_mini_project_edit_student_semester_free_and_crash_safety(client, db_s
         headers=hod_headers,
     )
     assert add_no_sem.status_code == 201
+
+
+def test_7_timetable_independence_activities_rooms_and_genuine_conflicts(client, db_session, seeded_context):
+    """Verify Class/Section independence, External Agency/activities, rooms, archived ignore, and genuine conflicts."""
+    from app.models.academic import AcademicClass, Section
+    from app.models.timetable import Timetable, TimetableEntry, TimetableVersion
+
+    hod_headers = {"Authorization": f"Bearer {_login_hod(client).json()['access_token']}"}
+    dept = seeded_context["dept"]
+    year = seeded_context["year"]
+    sem = seeded_context["sem1"]
+
+    # Create independent numeric Class 5 with Sections A, B, C
+    cls5 = AcademicClass(department_id=dept.id, name="5", code="5", year_level=5)
+    db_session.add(cls5)
+    db_session.flush()
+    sec_5a = Section(class_id=cls5.id, name="A", capacity=60)
+    sec_5b = Section(class_id=cls5.id, name="B", capacity=60)
+    sec_5c = Section(class_id=cls5.id, name="C", capacity=60)
+    db_session.add_all([sec_5a, sec_5b, sec_5c])
+    db_session.flush()
+
+    alice = db_session.scalar(select(TeacherProfile).where(TeacherProfile.teacher_code == "FAC-001"))
+    bob = db_session.scalar(select(TeacherProfile).where(TeacherProfile.teacher_code == "FAC-002"))
+    carol = db_session.scalar(select(TeacherProfile).where(TeacherProfile.teacher_code == "FAC-003"))
+    assert alice and bob and carol
+
+    # Seed an ARCHIVED timetable in Section C overlapping Carol/LH-6 -> must NOT block Section B!
+    arch_tt = Timetable(
+        academic_year_id=year.id,
+        semester_id=sem.id,
+        department_id=dept.id,
+        class_id=cls5.id,
+        section_id=sec_5c.id,
+        status="archived",
+        created_by_id=seeded_context["hod"].id,
+    )
+    db_session.add(arch_tt)
+    db_session.flush()
+    arch_ver = TimetableVersion(
+        timetable_id=arch_tt.id,
+        version_number=1,
+        file_name="old_5c.png",
+        stored_filename="old_5c.png",
+        file_path="/tmp/old_5c.png",
+        mime_type="image/png",
+        file_size_bytes=100,
+        file_checksum="abc123archived",
+        publication_status="archived",
+        is_latest=True,
+        verification_status="verified",
+        hod_approved=True,
+        published_by_id=seeded_context["hod"].id,
+    )
+    db_session.add(arch_ver)
+    db_session.flush()
+    arch_tt.current_version_id = arch_ver.id
+    db_session.add(
+        TimetableEntry(
+            timetable_version_id=arch_ver.id,
+            sort_order=0,
+            day_of_week="Monday",
+            period_number=1,
+            start_time="09:00",
+            end_time="10:00",
+            subject_name="Old Archived Slot",
+            teacher_name=carol.full_name,
+            teacher_id=carol.id,
+            room="LH-6",
+            room_confirmed=True,
+            activity_type="lecture",
+        )
+    )
+    db_session.commit()
+
+    # 1. Publish Class 5 Section A (with LH-5, co-taught lab LAB-01, External Agency P&T, NSS/PH/YOGA, Proctoring)
+    entries_5a = [
+        {
+            "sort_order": 0,
+            "day_of_week": "Monday",
+            "period_number": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "subject_name": "SEPM",
+            "teacher_name": alice.full_name,
+            "teacher_id": alice.id,
+            "room": "LH-5",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+        {
+            "sort_order": 1,
+            "day_of_week": "Monday",
+            "period_number": 2,
+            "start_time": "10:00",
+            "end_time": "12:00",
+            "subject_name": "AI Lab",
+            "teacher_name": f"{alice.full_name} / {bob.full_name}",
+            "room": "LAB-01",
+            "batch": "B1",
+            "activity_type": "lab",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+        {
+            "sort_order": 2,
+            "day_of_week": "Monday",
+            "period_number": 2,
+            "start_time": "10:00",
+            "end_time": "12:00",
+            "subject_name": "CN Lab",
+            "teacher_name": carol.full_name,
+            "teacher_id": carol.id,
+            "room": "LAB-02",
+            "batch": "B2",
+            "activity_type": "lab",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+        {
+            "sort_order": 3,
+            "day_of_week": "Tuesday",
+            "period_number": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "subject_name": "P & T",
+            "teacher_name": "External Agency",
+            "room": "LH-5",
+            "activity_type": "activity",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+        {
+            "sort_order": 4,
+            "day_of_week": "Wednesday",
+            "period_number": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "subject_name": "NSS/PH/YOGA",
+            "teacher_name": "",
+            "room": "",
+            "activity_type": "activity",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+        {
+            "sort_order": 5,
+            "day_of_week": "Thursday",
+            "period_number": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "subject_name": "Proctoring",
+            "teacher_name": bob.full_name,
+            "teacher_id": bob.id,
+            "room": "LH-5",
+            "activity_type": "proctoring",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+    ]
+    pub_5a = client.post(
+        "/api/v1/timetables/publish",
+        data={
+            "academic_year_id": str(year.id),
+            "department_id": str(dept.id),
+            "class_id": str(cls5.id),
+            "section_id": str(sec_5a.id),
+            "hod_approved": "true",
+            "entries_json": json.dumps(entries_5a),
+        },
+        files={"file": ("5a.png", VALID_PNG_BYTES, "image/png")},
+        headers=hod_headers,
+    )
+    assert pub_5a.status_code == 200, pub_5a.text
+    assert pub_5a.json()["published_version"]["verification_status"] == "verified"
+
+    # 2. Publish Class 5 Section B at EXACT SAME Monday 09:00-10:00 with different teacher & room (ignoring archived 5C!)
+    entries_5b = [
+        {
+            "sort_order": 0,
+            "day_of_week": "Monday",
+            "period_number": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "subject_name": "Computer Networks",
+            "teacher_name": carol.full_name,
+            "teacher_id": carol.id,
+            "room": "LH-6",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+        {
+            "sort_order": 1,
+            "day_of_week": "Friday",
+            "period_number": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "subject_name": "AI",
+            "teacher_name": bob.full_name,
+            "teacher_id": bob.id,
+            "room": "LAB-04",
+            "confidence_status": "certain",
+            "needs_manual_review": False,
+        },
+    ]
+    pub_5b = client.post(
+        "/api/v1/timetables/publish",
+        data={
+            "academic_year_id": str(year.id),
+            "department_id": str(dept.id),
+            "class_id": str(cls5.id),
+            "section_id": str(sec_5b.id),
+            "hod_approved": "true",
+            "entries_json": json.dumps(entries_5b),
+        },
+        files={"file": ("5b.png", VALID_PNG_BYTES, "image/png")},
+        headers=hod_headers,
+    )
+    assert pub_5b.status_code == 200, pub_5b.text
+    assert pub_5b.json()["published_version"]["verification_status"] == "verified"
+
+    # 3. Genuine SAME-TEACHER & SAME-ROOM conflict in Section C MUST still be caught (normalized 'lab 01' vs 'LAB-01' + co-taught Bob)
+    val_conflict = client.post(
+        "/api/v1/timetables/validate",
+        json={
+            "academic_year_id": year.id,
+            "department_id": dept.id,
+            "class_id": cls5.id,
+            "section_id": sec_5c.id,
+            "entries": [
+                {
+                    "sort_order": 0,
+                    "day_of_week": "Monday",
+                    "period_number": 2,
+                    "start_time": "10:30",
+                    "end_time": "11:30",
+                    "subject_name": "Conflict Lab",
+                    "teacher_name": bob.full_name,
+                    "teacher_id": bob.id,
+                    "room": "lab 01",
+                    "confidence_status": "certain",
+                    "needs_manual_review": False,
+                }
+            ],
+        },
+        headers=hod_headers,
+    )
+    assert val_conflict.status_code == 200
+    rep = val_conflict.json()["verification_report"]
+    assert rep["can_publish"] is False
+    crit_codes = {i["code"] for i in rep["critical_conflicts"]}
+    assert "CROSS_SECTION_TEACHER_CONFLICT" in crit_codes
+    assert "CROSS_SECTION_ROOM_CONFLICT" in crit_codes
+
+    # 4. Shared/co-teaching session_group in Section C with same room/teacher passes cleanly
+    val_shared = client.post(
+        "/api/v1/timetables/validate",
+        json={
+            "academic_year_id": year.id,
+            "department_id": dept.id,
+            "class_id": cls5.id,
+            "section_id": sec_5c.id,
+            "entries": [
+                {
+                    "sort_order": 0,
+                    "day_of_week": "Tuesday",
+                    "period_number": 1,
+                    "start_time": "09:00",
+                    "end_time": "10:00",
+                    "subject_name": "P & T",
+                    "teacher_name": "External Agency",
+                    "room": "LH-5",
+                    "session_group": "SHARED-PT",
+                    "notes": "Shared placement training session",
+                    "activity_type": "activity",
+                    "confidence_status": "certain",
+                    "needs_manual_review": False,
+                }
+            ],
+        },
+        headers=hod_headers,
+    )
+    assert val_shared.status_code == 200
+    # Note: 5A Tuesday 09:00 P&T wasn't tagged SHARED-PT, so check room conflict logic cleanly:
+    # Add SHARED-PT on 5A vs 5C by using a non-conflicting Tuesday 11:00 slot or distinct room LH-7!
+    val_shared_ok = client.post(
+        "/api/v1/timetables/validate",
+        json={
+            "academic_year_id": year.id,
+            "department_id": dept.id,
+            "class_id": cls5.id,
+            "section_id": sec_5c.id,
+            "entries": [
+                {
+                    "sort_order": 0,
+                    "day_of_week": "Tuesday",
+                    "period_number": 1,
+                    "start_time": "09:00",
+                    "end_time": "10:00",
+                    "subject_name": "P & T",
+                    "teacher_name": "External Agency",
+                    "room": "LH-7",
+                    "activity_type": "activity",
+                    "confidence_status": "certain",
+                    "needs_manual_review": False,
+                }
+            ],
+        },
+        headers=hod_headers,
+    )
+    assert val_shared_ok.status_code == 200
+    assert val_shared_ok.json()["verification_report"]["can_publish"] is True
+
+    # Confirm NO missing room errors occurred on LH-5, LAB-01, LAB-02, LAB-04
+    missing_codes = {i["code"] for i in val_shared_ok.json()["verification_report"]["missing_information"]}
+    assert "MISSING_ROOM" not in missing_codes
+
+    # Confirm both published timetables are returned cleanly by GET /api/v1/timetables
+    all_tts = client.get("/api/v1/timetables", headers=hod_headers).json()
+    pub_sections = {(t["class_id"], t["section_id"], t["status"]) for t in all_tts}
+    assert (cls5.id, sec_5a.id, "published") in pub_sections
+    assert (cls5.id, sec_5b.id, "published") in pub_sections

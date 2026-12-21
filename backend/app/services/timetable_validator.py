@@ -41,17 +41,41 @@ CANONICAL_DAYS: dict[str, str] = {
 PLACEHOLDER_VALUES = {"", "tbd", "tba", "n/a", "na", "none", "unknown", "?", "??", "---", "-"}
 NON_INDIVIDUAL_STAFF_LABELS = {
     "external agency",
+    "external",
+    "agency",
     "guest faculty",
     "visiting faculty",
     "training & placement cell",
+    "training and placement cell",
     "t&p cell",
+    "t & p cell",
+    "p & t",
+    "p&t",
     "placement cell",
+    "placement team",
     "nss coordinator",
+    "nss",
+    "yoga",
+    "yoga instructor",
+    "nss/ph/yoga",
+    "ph",
+    "physical education",
+    "sports",
     "proctor team",
     "dept. proctors",
     "institutional activity",
     "co-curricular coordinator",
+    "activity coordinator",
+    "department faculty",
 }
+ACTIVITY_SUBJECT_PATTERNS = re.compile(
+    r"\b(p\s*&\s*t|t\s*&\s*p|placement|nss|yoga|physical\s+education|sports|mentoring|activity|club|seminar|nss/ph/yoga)\b",
+    re.IGNORECASE,
+)
+SHARED_NOTE_PATTERNS = re.compile(
+    r"\b(shared|co-?teach(?:ing|er)?|combined\s+class|joint\s+session)\b",
+    re.IGNORECASE,
+)
 
 TIME_24_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 TIME_12_RE = re.compile(r"^(1[0-2]|0?\d):([0-5]\d)\s*(am|pm)$", re.IGNORECASE)
@@ -60,6 +84,83 @@ GENERIC_SUBJECT_STOPWORDS = {"lab", "laboratory", "theory", "practical", "class"
 
 def _normalize_text(value: str) -> str:
     return re.sub(r"\s+", " ", (value or "").strip()).lower()
+
+
+def _normalize_room(room: Optional[str]) -> str:
+    """Normalize room codes like 'LH-5', 'LH 5', 'LAB-01' into comparable canonical keys."""
+    raw = (room or "").strip()
+    if _normalize_text(raw) in PLACEHOLDER_VALUES:
+        return ""
+    return re.sub(r"[\s\-_]+", "", raw).lower()
+
+
+def _clean_room_display(room: Optional[str]) -> str:
+    raw = (room or "").strip()
+    if _normalize_text(raw) in PLACEHOLDER_VALUES:
+        return ""
+    return re.sub(r"\s+", " ", raw)
+
+
+def _is_external_or_activity_staff(staff_name: str, subject_name: str = "", activity_type: str = "") -> bool:
+    """Return True for external agencies or non-individual institutional activity staff labels."""
+    norm = _normalize_text(staff_name)
+    if norm in NON_INDIVIDUAL_STAFF_LABELS:
+        return True
+    if any(tok in norm for tok in ("external agency", "placement cell", "t&p", "t & p", "p & t", "p&t", "nss", "yoga", "guest faculty", "visiting faculty")):
+        return True
+    if activity_type in ("activity", "other") and norm in ("", *NON_INDIVIDUAL_STAFF_LABELS):
+        return True
+    return False
+
+
+def _infer_activity_type(subject_name: str, teacher_name: str, requested_type: str) -> str:
+    """Infer activity_type cleanly while respecting explicit HOD choices."""
+    subj_lower = (subject_name or "").lower()
+    if requested_type == "lab" or re.search(r"\blab\b|\blaboratory\b", subj_lower):
+        return "lab"
+    if requested_type == "proctoring" or "proctor" in subj_lower or "proctor" in (teacher_name or "").lower():
+        return "proctoring"
+    if requested_type in ("activity", "tutorial", "other"):
+        return requested_type
+    if ACTIVITY_SUBJECT_PATTERNS.search(subject_name or ""):
+        return "activity"
+    return requested_type or "lecture"
+
+
+def _is_shared_slot(
+    session_group_a: Optional[str],
+    notes_a: Optional[str],
+    session_group_b: Optional[str],
+    notes_b: Optional[str],
+) -> bool:
+    """Return True only when two slots are explicitly marked as shared/co-teaching sessions.
+
+    Parallel batch lab rotation groups (e.g. 'TUE_P2_P4_LAB') MUST NOT suppress genuine
+    teacher or room double-booking checks.
+    """
+    ga = _normalize_text(session_group_a or "")
+    gb = _normalize_text(session_group_b or "")
+    if ga and gb and ga == gb and SHARED_NOTE_PATTERNS.search(ga):
+        return True
+    if SHARED_NOTE_PATTERNS.search(notes_a or "") and SHARED_NOTE_PATTERNS.search(notes_b or ""):
+        return True
+    return False
+
+
+def _format_scope_label(class_code_or_name: str, section_name: str) -> str:
+    cls_clean = (class_code_or_name or "").strip()
+    if re.fullmatch(r"[1-8]", cls_clean):
+        cls_label = f"Class {cls_clean}"
+    else:
+        cls_label = cls_clean
+    sec_clean = (section_name or "").strip()
+    if re.fullmatch(r"[ABCabc]", sec_clean):
+        sec_label = f"Section {sec_clean.upper()}"
+    elif sec_clean.lower().startswith("section "):
+        sec_label = sec_clean
+    else:
+        sec_label = f"Section {sec_clean}"
+    return f"{cls_label} - {sec_label}"
 
 
 def _normalize_alnum(value: str) -> str:
@@ -181,28 +282,50 @@ def _intervals_overlap(start_a: int, end_a: int, start_b: int, end_b: int) -> bo
     return start_a < end_b and start_b < end_a
 
 
+def _match_all_teacher_profiles(
+    teacher_name: str,
+    teachers: list[TeacherProfile],
+) -> list[TeacherProfile]:
+    """Match all active faculty profiles in a single or co-taught lab staff string."""
+    norm = _normalize_text(teacher_name)
+    if not norm or _is_external_or_activity_staff(teacher_name):
+        return []
+
+    found: list[TeacherProfile] = []
+    seen_ids: set[int] = set()
+
+    # Exact full-string match first
+    for t in teachers:
+        if _normalize_text(t.full_name) == norm:
+            return [t]
+
+    for part in _split_staff_names(teacher_name):
+        if _is_external_or_activity_staff(part):
+            continue
+        p_norm = _normalize_text(part)
+        exact = next((t for t in teachers if _normalize_text(t.full_name) == p_norm), None)
+        if exact is not None:
+            if exact.id not in seen_ids:
+                seen_ids.add(exact.id)
+                found.append(exact)
+            continue
+        stripped = _strip_teacher_titles(part)
+        if stripped:
+            matches = [t for t in teachers if _strip_teacher_titles(t.full_name) == stripped]
+            if len(matches) == 1 and matches[0].id not in seen_ids:
+                seen_ids.add(matches[0].id)
+                found.append(matches[0])
+
+    return found
+
+
 def _match_teacher_profile(
     teacher_name: str,
     teachers: list[TeacherProfile],
 ) -> Optional[TeacherProfile]:
     """Match an instructor name (including co-taught / punctuated formats) against active faculty DB."""
-    norm = _normalize_text(teacher_name)
-    if not norm:
-        return None
-
-    for candidate_name in [teacher_name, *_split_staff_names(teacher_name)]:
-        c_norm = _normalize_text(candidate_name)
-        for t in teachers:
-            if _normalize_text(t.full_name) == c_norm:
-                return t
-
-        stripped = _strip_teacher_titles(candidate_name)
-        if stripped:
-            matches = [t for t in teachers if _strip_teacher_titles(t.full_name) == stripped]
-            if len(matches) == 1:
-                return matches[0]
-
-    return None
+    matches = _match_all_teacher_profiles(teacher_name, teachers)
+    return matches[0] if matches else None
 
 
 def resolve_subject_staff_mappings(
@@ -379,6 +502,7 @@ def validate_timetable_entries(
                 joinedload(Timetable.section),
             )
             .where(
+                Timetable.status == "published",
                 Timetable.academic_year_id == academic_year_id,
                 Timetable.semester_id == resolved_semester_id,
                 ~((Timetable.class_id == class_id) & (Timetable.section_id == section_id)),
@@ -400,9 +524,10 @@ def validate_timetable_entries(
         subject_code = entry.subject_code.strip() if entry.subject_code else None
         teacher_name = (entry.teacher_name or "").strip()
         batch_norm = _normalize_batch(entry.batch)
-        is_lab = entry.activity_type == "lab" or "lab" in subject.lower()
-        activity_type = "lab" if is_lab else entry.activity_type
-        room = (entry.room or "").strip()
+        activity_type = _infer_activity_type(subject, teacher_name, entry.activity_type)
+        room = _clean_room_display(entry.room)
+        room_key = _normalize_room(room)
+        is_room_confirmed = bool(room) or bool(entry.room_confirmed)
 
         # Resolve missing teacher / subject_code from extracted bottom mapping table
         mapped_item = _match_subject_to_mapping(subject_code, subject, resolved_mappings)
@@ -412,17 +537,26 @@ def validate_timetable_entries(
             if not subject_code and mapped_item.subject_code:
                 subject_code = mapped_item.subject_code
 
-        matched_teacher: Optional[TeacherProfile] = None
-        if entry.teacher_id is not None:
-            matched_teacher = next((t for t in all_teachers if t.id == entry.teacher_id), None)
-        if matched_teacher is None:
-            matched_teacher = _match_teacher_profile(teacher_name, all_teachers)
-        if matched_teacher is None and mapped_item and mapped_item.matched_teacher_id is not None:
-            matched_teacher = next((t for t in all_teachers if t.id == mapped_item.matched_teacher_id), None)
-            if matched_teacher and not teacher_name:
-                teacher_name = matched_teacher.full_name
+        is_external_or_activity = _is_external_or_activity_staff(teacher_name, subject, activity_type)
 
+        matched_teachers: list[TeacherProfile] = []
+        if entry.teacher_id is not None:
+            by_id = next((t for t in all_teachers if t.id == entry.teacher_id), None)
+            if by_id is not None:
+                matched_teachers.append(by_id)
+        for t in _match_all_teacher_profiles(teacher_name, all_teachers):
+            if all(existing.id != t.id for existing in matched_teachers):
+                matched_teachers.append(t)
+        if not matched_teachers and mapped_item and mapped_item.matched_teacher_id is not None:
+            by_map = next((t for t in all_teachers if t.id == mapped_item.matched_teacher_id), None)
+            if by_map is not None:
+                matched_teachers.append(by_map)
+                if not teacher_name:
+                    teacher_name = by_map.full_name
+
+        matched_teacher = matched_teachers[0] if matched_teachers else None
         matched_teacher_id = matched_teacher.id if matched_teacher else None
+        matched_teacher_ids = {t.id for t in matched_teachers}
 
         if not canonical_day:
             add_issue(
@@ -502,6 +636,9 @@ def validate_timetable_entries(
                     ),
                     rows=[idx],
                 )
+            elif activity_type in ("activity", "other"):
+                # Institutional activities (P&T, NSS/PH/YOGA, etc.) do not require a faculty account
+                pass
             elif row_needs_review:
                 add_issue(
                     missing_information,
@@ -510,30 +647,35 @@ def validate_timetable_entries(
                     category="Activity / Non-Teaching Slot Confirmation",
                     message=(
                         f"Row {idx + 1} ({canonical_day or 'Slot'} - {subject or 'Slot'}): "
-                        "No dedicated teacher listed — confirm activity/proctoring slot or assign staff."
+                        "No dedicated teacher listed — confirm proctoring slot or assign staff."
                     ),
                     rows=[idx],
                 )
                 row_needs_review = True
                 if not row_review_reason:
-                    row_review_reason = "No staff listed for activity/proctoring slot — confirm manually."
-        elif matched_teacher is not None and matched_teacher.id not in assigned_teacher_ids:
-            # If the teacher exists in DB and is NOT assigned to this class/section:
-            # Reject as critical ONLY when not explicitly confirmed from mapping table
-            if not (mapped_item and mapped_item.confirmed):
-                add_issue(
-                    critical_conflicts,
-                    code="TEACHER_NOT_ASSIGNED_TO_CLASS",
-                    severity="critical",
-                    category="Invalid Class Assignment",
-                    message=(
-                        f"Row {idx + 1}: {matched_teacher.full_name} is not assigned to this "
-                        "class and section in the faculty assignments table."
-                    ),
-                    rows=[idx],
-                )
+                    row_review_reason = "No staff listed for proctoring slot — confirm manually."
+        elif matched_teachers and any(t.id not in assigned_teacher_ids for t in matched_teachers):
+            # Active DB faculty from another section may legitimately be assigned here via timetable upload.
+            # Emit a non-blocking warning rather than rejecting the entire timetable.
+            unassigned_names = ", ".join(t.full_name for t in matched_teachers if t.id not in assigned_teacher_ids)
+            add_issue(
+                warnings,
+                code="TEACHER_NOT_ASSIGNED_TO_CLASS",
+                severity="warning",
+                category="Faculty Section Assignment",
+                message=(
+                    f"Row {idx + 1}: {unassigned_names} is active in the faculty directory but not yet "
+                    "pre-listed in this section's faculty assignments table."
+                ),
+                rows=[idx],
+            )
         row_has_unconfirmed_info = False
-        if matched_teacher is None and mapped_item is not None:
+        if not matched_teachers and is_external_or_activity:
+            # External Agency, P&T, NSS/PH/YOGA, visiting/guest faculty must NOT fail validation
+            pass
+        elif not matched_teachers and activity_type == "activity":
+            pass
+        elif not matched_teachers and mapped_item is not None:
             if not mapped_item.confirmed:
                 add_issue(
                     missing_information,
@@ -547,7 +689,7 @@ def validate_timetable_entries(
                     rows=[idx],
                 )
                 row_has_unconfirmed_info = True
-        elif matched_teacher is None and not is_missing_teacher:
+        elif not matched_teachers and not is_missing_teacher:
             add_issue(
                 critical_conflicts,
                 code="TEACHER_NOT_RECOGNIZED",
@@ -560,8 +702,8 @@ def validate_timetable_entries(
                 rows=[idx],
             )
 
-        # Room handling: never invent lab rooms; require confirmation if lab room is missing
-        if not room and not entry.room_confirmed:
+        # Room handling: never report missing room when a room string is already provided
+        if not room and not is_room_confirmed and activity_type not in ("activity", "other"):
             add_issue(
                 missing_information,
                 code="MISSING_ROOM",
@@ -592,15 +734,19 @@ def validate_timetable_entries(
         else:
             successfully_extracted_count += 1
 
-        # Individual named instructor tokens for conflict checking
-        individual_instructors = [
-            _strip_teacher_titles(part)
-            for part in _split_staff_names(teacher_name)
-            if _normalize_text(part) not in NON_INDIVIDUAL_STAFF_LABELS
-            and _strip_teacher_titles(part)
-        ]
+        # Individual named instructor tokens (used ONLY when DB teacher_id is unavailable)
+        individual_instructors = (
+            []
+            if is_external_or_activity
+            else [
+                _strip_teacher_titles(part)
+                for part in _split_staff_names(teacher_name)
+                if not _is_external_or_activity_staff(part)
+                and _strip_teacher_titles(part)
+            ]
+        )
 
-        # Cross-section teacher & confirmed-room conflicts
+        # Cross-section teacher & room conflicts (published timetables ONLY, ID-first matching)
         if canonical_day and valid_time_range and start_min is not None and end_min is not None:
             for other_entry, other_tt in other_entries:
                 if _normalize_text(other_entry.day_of_week) != _normalize_text(canonical_day):
@@ -610,37 +756,60 @@ def validate_timetable_entries(
                 if o_start is None or o_end is None or not _intervals_overlap(start_min, end_min, o_start, o_end):
                     continue
 
-                other_scope = f"{other_tt.academic_class.name} ({other_tt.section.name})"
-                other_instructors = {
-                    _strip_teacher_titles(part)
-                    for part in _split_staff_names(other_entry.teacher_name)
-                    if _normalize_text(part) not in NON_INDIVIDUAL_STAFF_LABELS
-                    and _strip_teacher_titles(part)
-                }
+                if _is_shared_slot(entry.session_group, entry.notes, other_entry.session_group, other_entry.notes):
+                    continue
 
-                if (
-                    (matched_teacher_id is not None and other_entry.teacher_id == matched_teacher_id)
-                    or (set(individual_instructors) & other_instructors)
-                ):
+                other_scope = _format_scope_label(
+                    other_tt.academic_class.code or other_tt.academic_class.name,
+                    other_tt.section.name,
+                )
+                other_is_ext = _is_external_or_activity_staff(
+                    other_entry.teacher_name or "", other_entry.subject_name or "", other_entry.activity_type
+                )
+                other_matched_profiles = (
+                    []
+                    if other_is_ext
+                    else _match_all_teacher_profiles(other_entry.teacher_name or "", all_teachers)
+                )
+                other_teacher_ids = {t.id for t in other_matched_profiles}
+                if other_entry.teacher_id is not None:
+                    other_teacher_ids.add(other_entry.teacher_id)
+
+                teacher_conflict = False
+                if matched_teacher_ids and other_teacher_ids:
+                    # Strictly compare actual DB faculty profile IDs when both sides have IDs
+                    teacher_conflict = bool(matched_teacher_ids & other_teacher_ids)
+                elif not is_external_or_activity and not other_is_ext:
+                    other_instructors = {
+                        _strip_teacher_titles(part)
+                        for part in _split_staff_names(other_entry.teacher_name or "")
+                        if not _is_external_or_activity_staff(part)
+                        and _strip_teacher_titles(part)
+                    }
+                    teacher_conflict = bool(set(individual_instructors) & other_instructors)
+
+                if teacher_conflict:
+                    shared_ids = matched_teacher_ids & other_teacher_ids
+                    if shared_ids:
+                        conflicting_names = ", ".join(
+                            t.full_name for t in matched_teachers if t.id in shared_ids
+                        ) or teacher_name
+                    else:
+                        conflicting_names = teacher_name
                     add_issue(
                         critical_conflicts,
                         code="CROSS_SECTION_TEACHER_CONFLICT",
                         severity="critical",
                         category="Teacher Scheduling Conflict",
                         message=(
-                            f"Row {idx + 1}: {teacher_name} is already scheduled in {other_scope} "
+                            f"Row {idx + 1}: {conflicting_names} is already scheduled in {other_scope} "
                             f"on {canonical_day} ({other_entry.start_time}–{other_entry.end_time})."
                         ),
                         rows=[idx],
                     )
 
-                if (
-                    room
-                    and entry.room_confirmed
-                    and other_entry.room
-                    and other_entry.room_confirmed
-                    and _normalize_text(other_entry.room) == _normalize_text(room)
-                ):
+                other_room_key = _normalize_room(other_entry.room)
+                if room_key and other_room_key and room_key == other_room_key:
                     add_issue(
                         critical_conflicts,
                         code="CROSS_SECTION_ROOM_CONFLICT",
@@ -662,7 +831,7 @@ def validate_timetable_entries(
                 "batch": None if batch_norm == "ALL" else batch_norm,
                 "room": room or None,
                 "activity_type": activity_type,
-                "room_confirmed": entry.room_confirmed or bool(room),
+                "room_confirmed": is_room_confirmed,
                 "needs_manual_review": row_needs_review,
                 "review_reason": row_review_reason,
                 "canonical_day": canonical_day or raw_day,
@@ -684,10 +853,15 @@ def validate_timetable_entries(
                 "subject": subject,
                 "teacher_name": teacher_name,
                 "teacher_id": matched_teacher_id,
+                "teacher_ids": matched_teacher_ids,
                 "instructors": set(individual_instructors),
+                "is_external_or_activity": is_external_or_activity,
                 "batch": batch_norm,
                 "room": room,
-                "room_confirmed": entry.room_confirmed or bool(room),
+                "room_key": room_key,
+                "room_confirmed": is_room_confirmed,
+                "session_group": entry.session_group,
+                "notes": entry.notes,
             }
         )
 
@@ -763,10 +937,17 @@ def validate_timetable_entries(
                     rows=[i, j],
                 )
 
-            # 3. Genuine Teacher scheduling conflict (even across different batches!)
-            shared_instructors = a["instructors"] & b["instructors"]
-            same_db_teacher = a["teacher_id"] is not None and a["teacher_id"] == b["teacher_id"]
-            if same_db_teacher or shared_instructors:
+            # Skip teacher & room conflicts when explicitly marked as shared/co-teaching
+            if _is_shared_slot(a["session_group"], a["notes"], b["session_group"], b["notes"]):
+                continue
+
+            # 3. Genuine Teacher scheduling conflict (ID-first, multi-faculty lab aware)
+            teacher_overlap = False
+            if a["teacher_ids"] and b["teacher_ids"]:
+                teacher_overlap = bool(a["teacher_ids"] & b["teacher_ids"])
+            elif not a["is_external_or_activity"] and not b["is_external_or_activity"]:
+                teacher_overlap = bool(a["instructors"] & b["instructors"])
+            if teacher_overlap:
                 add_issue(
                     critical_conflicts,
                     code="TEACHER_OVERLAP",
@@ -779,14 +960,8 @@ def validate_timetable_entries(
                     rows=[i, j],
                 )
 
-            # 4. Genuine Room scheduling conflict (only when BOTH slots have confirmed explicit rooms)
-            if (
-                a["room"]
-                and b["room"]
-                and a["room_confirmed"]
-                and b["room_confirmed"]
-                and _normalize_text(a["room"]) == _normalize_text(b["room"])
-            ):
+            # 4. Genuine Room scheduling conflict (normalized room keys)
+            if a["room_key"] and b["room_key"] and a["room_key"] == b["room_key"]:
                 add_issue(
                     critical_conflicts,
                     code="ROOM_OVERLAP",

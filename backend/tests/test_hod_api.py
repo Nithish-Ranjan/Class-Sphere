@@ -299,8 +299,9 @@ def test_deterministic_validator_all_10_rules_and_cross_section_conflicts(client
     assert report["verification_status"] == "blocked"
     assert report["can_publish"] is False
     codes = {issue["code"] for issue in report["critical_conflicts"]}
+    warning_codes = {issue["code"] for issue in report["warnings"]}
     assert "CROSS_SECTION_ROOM_CONFLICT" in codes
-    assert "TEACHER_NOT_ASSIGNED_TO_CLASS" in codes
+    assert "TEACHER_NOT_ASSIGNED_TO_CLASS" in warning_codes
     assert "CLASS_PERIOD_OVERLAP" in codes
     assert "ROOM_OVERLAP" in codes
     assert "MISSING_SUBJECT" in codes
