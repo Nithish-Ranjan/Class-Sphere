@@ -3,6 +3,9 @@
 import base64
 import io
 import logging
+import re
+import socket
+import ssl
 import time
 from typing import Callable, List, Literal, Optional
 
@@ -24,6 +27,21 @@ logger = logging.getLogger("class_sphere.gemini")
 MAX_IMAGE_LONGEST_EDGE = 2200
 TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
 PERMANENT_AUTH_CODES = {401, 403}
+MAX_RETRIES_PER_MODEL = 1
+RETRY_BACKOFF_SECONDS = 1.5
+SUPPORTED_FALLBACK_MODELS = (
+    "gemini-flash-lite-latest",
+    "gemini-3-flash-preview",
+)
+_SECRET_PATTERNS = (
+    re.compile(r"AQ\.[A-Za-z0-9._-]{10,}"),
+    re.compile(r"AIza[A-Za-z0-9_-]{10,}"),
+    re.compile(r"(key=)[^&\s'\"]+", re.IGNORECASE),
+)
+_HTTP_STATUS_PATTERNS = (
+    re.compile(r"error\s+code:\s*(\d{3})", re.IGNORECASE),
+    re.compile(r"\bhttp(?:/\d(?:\.\d)?)?\s+(\d{3})\b", re.IGNORECASE),
+)
 
 
 class GeminiExtractionError(Exception):
@@ -225,24 +243,175 @@ def preprocess_timetable_media(file_bytes: bytes, mime_type: str) -> tuple[bytes
         return file_bytes, mime_type
 
 
+def _redact_secrets(text: str) -> str:
+    """Strip any token-like strings resembling Gemini API keys before logging or surfacing details."""
+    sanitized = text or ""
+    sanitized = _SECRET_PATTERNS[0].sub("[REDACTED_KEY]", sanitized)
+    sanitized = _SECRET_PATTERNS[1].sub("[REDACTED_KEY]", sanitized)
+    sanitized = _SECRET_PATTERNS[2].sub(r"\1[REDACTED]", sanitized)
+    return sanitized
+
+
+def _extract_http_status(exc: Exception) -> Optional[int]:
+    """
+    Extract numeric HTTP status code from google-genai exceptions.
+    In google-genai 2.33.0, Interactions API errors expose `status_code` while `code` may be None.
+    """
+    for attr in ("status_code", "code"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int) and 100 <= val <= 599:
+            return val
+        if isinstance(val, str) and val.isdigit():
+            parsed = int(val)
+            if 100 <= parsed <= 599:
+                return parsed
+
+    msg = str(exc)
+    for pattern in _HTTP_STATUS_PATTERNS:
+        match = pattern.search(msg)
+        if match:
+            parsed = int(match.group(1))
+            if 100 <= parsed <= 599:
+                return parsed
+    return None
+
+
 def _is_auth_error(exc: Exception) -> bool:
-    code = getattr(exc, "code", None)
+    code = _extract_http_status(exc)
     if code in PERMANENT_AUTH_CODES:
+        return True
+    name = type(exc).__name__.lower()
+    if "authenticationerror" in name or "permissiondeniederror" in name:
         return True
     msg = str(exc).lower()
     return (
-        ("api key" in msg or "api_key" in msg)
-        and ("invalid" in msg or "not valid" in msg or "expired" in msg or "permission" in msg)
+        ("api key" in msg or "api_key" in msg or "unauthenticated" in msg)
+        and (
+            "invalid" in msg
+            or "not valid" in msg
+            or "expired" in msg
+            or "permission" in msg
+            or "unauthenticated" in msg
+            or "missing" in msg
+        )
     )
 
 
+def _is_quota_exceeded_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    if any(
+        phrase in msg
+        for phrase in (
+            "quota",
+            "billing",
+            "insufficient credit",
+            "exceeded your current",
+            "daily limit",
+            "credit balance",
+            "spend limit",
+        )
+    ):
+        return True
+    if "resource_exhausted" in msg and "high demand" not in msg:
+        return True
+    return False
+
+
 def _is_rate_limit_error(exc: Exception) -> bool:
-    return getattr(exc, "code", None) == 429 or "429" in str(exc) or "rate limit" in str(exc).lower()
+    if _is_quota_exceeded_error(exc):
+        return False
+    code = _extract_http_status(exc)
+    if code == 429:
+        return True
+    msg = str(exc).lower()
+    return "rate limit" in msg or "too many requests" in msg
+
+
+def _is_model_not_found_error(exc: Exception) -> bool:
+    code = _extract_http_status(exc)
+    if code == 404:
+        return True
+    name = type(exc).__name__.lower()
+    if "notfounderror" in name:
+        return True
+    msg = str(exc).lower()
+    return (
+        "no longer available" in msg
+        or "model not found" in msg
+        or ("not found" in msg and "model" in msg)
+        or "is not supported for" in msg
+    )
+
+
+def _is_network_error(exc: Exception) -> bool:
+    if isinstance(exc, (ConnectionError, socket.gaierror, ssl.SSLError)):
+        return True
+    name = type(exc).__name__.lower()
+    if name in (
+        "connecterror",
+        "connecttimeout",
+        "networkerror",
+        "apiconnectionerror",
+        "proxyerror",
+        "readerror",
+        "writeerror",
+        "remotedisconnected",
+    ):
+        return True
+    msg = str(exc).lower()
+    return any(
+        phrase in msg
+        for phrase in (
+            "name or service not known",
+            "getaddrinfo failed",
+            "nodename nor servname",
+            "failed to establish a new connection",
+            "connection refused",
+            "connection reset",
+            "network is unreachable",
+            "temporary failure in name resolution",
+            "ssl:",
+            "certificate verify failed",
+        )
+    )
 
 
 def _is_timeout_error(exc: Exception) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    name = type(exc).__name__.lower()
+    if "timeout" in name:
+        return True
     msg = str(exc).lower()
-    return "timed out" in msg or "timeout" in msg or isinstance(exc, TimeoutError)
+    return "timed out" in msg or "timeout" in msg
+
+
+def _is_high_demand_error(exc: Exception) -> bool:
+    code = _extract_http_status(exc)
+    if code == 503:
+        return True
+    msg = str(exc).lower()
+    return any(
+        phrase in msg
+        for phrase in (
+            "service_unavailable",
+            "high demand",
+            "overloaded",
+            "temporarily unavailable",
+        )
+    )
+
+
+def _sleep_cancellable(seconds: float, cancel_check: Optional[Callable[[], bool]]) -> bool:
+    """Sleep in short slices so cancellation stops retries promptly. Returns True if cancelled."""
+    deadline = time.monotonic() + max(0.0, seconds)
+    while True:
+        if cancel_check and cancel_check():
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.25, remaining))
 
 
 def extract_timetable_with_gemini(
@@ -275,10 +444,11 @@ def extract_timetable_with_gemini(
     for candidate in (
         settings.GEMINI_MODEL,
         settings.GEMINI_FALLBACK_MODEL,
-        "gemini-4-hydrogen",
+        *SUPPORTED_FALLBACK_MODELS,
     ):
-        if candidate and candidate not in candidate_models:
-            candidate_models.append(candidate)
+        cleaned = (candidate or "").strip()
+        if cleaned and cleaned not in candidate_models:
+            candidate_models.append(cleaned)
 
     client = genai.Client(
         api_key=settings.GEMINI_API_KEY.strip(),
@@ -295,103 +465,204 @@ def extract_timetable_with_gemini(
     used_model = candidate_models[0]
     last_exc: Exception | None = None
     attempt_num = 0
+    saw_high_demand = False
+    saw_timeout = False
+    saw_rate_limit = False
+    saw_model_not_found = False
 
     for model_name in candidate_models:
-        if cancel_check and cancel_check():
-            raise GeminiExtractionError(
-                category="cancelled",
-                message="Extraction job was cancelled.",
-                status_code=499,
-            )
+        model_attempts = MAX_RETRIES_PER_MODEL + 1
+        for retry_idx in range(model_attempts):
+            if cancel_check and cancel_check():
+                raise GeminiExtractionError(
+                    category="cancelled",
+                    message="Extraction job was cancelled.",
+                    status_code=499,
+                )
 
-        attempt_num += 1
-        if on_attempt:
-            on_attempt(attempt_num, model_name)
+            attempt_num += 1
+            if on_attempt:
+                on_attempt(attempt_num, model_name)
 
-        try:
-            interaction = client.interactions.create(
-                model=model_name,
-                input=[
-                    {"type": "text", "text": EXTRACTION_PROMPT},
-                    {
-                        "type": media_type,
-                        "data": encoded_b64,
-                        "mime_type": processed_mime,
+            try:
+                interaction = client.interactions.create(
+                    model=model_name,
+                    input=[
+                        {"type": "text", "text": EXTRACTION_PROMPT},
+                        {
+                            "type": media_type,
+                            "data": encoded_b64,
+                            "mime_type": processed_mime,
+                        },
+                    ],
+                    generation_config={"temperature": 0.1},
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": _GeminiExtractionSchema.model_json_schema(),
                     },
-                ],
-                generation_config={"temperature": 0.1},
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": _GeminiExtractionSchema.model_json_schema(),
-                },
-                timeout=float(settings.GEMINI_TIMEOUT_SECONDS),
-                store=False,
-            )
-            used_model = model_name
+                    timeout=float(settings.GEMINI_TIMEOUT_SECONDS),
+                    store=False,
+                )
+                used_model = model_name
+                break
+            except Exception as exc:
+                status_code = _extract_http_status(exc)
+                safe_msg = _redact_secrets(str(exc))
+                logger.warning(
+                    "Gemini API error on model=%s attempt=%d (type=%s status=%s): %s",
+                    model_name,
+                    retry_idx + 1,
+                    type(exc).__name__,
+                    status_code,
+                    safe_msg[:300],
+                )
+                last_exc = exc
+
+                # Immediate non-retryable failures: auth, quota/billing, network unreachable
+                if _is_auth_error(exc):
+                    raise GeminiExtractionError(
+                        category="invalid_api_key",
+                        message=(
+                            "Gemini API authentication failed (HTTP "
+                            f"{status_code or 401}). Please verify that GEMINI_API_KEY "
+                            "in backend/.env is valid, active, and has access to the Gemini API."
+                        ),
+                        status_code=503,
+                    ) from exc
+
+                if _is_quota_exceeded_error(exc):
+                    raise GeminiExtractionError(
+                        category="quota_exceeded",
+                        message=(
+                            "Gemini API quota or billing limit has been exceeded. "
+                            "Check your Google AI Studio quota/billing plan, wait for reset, "
+                            "or enter the timetable manually."
+                        ),
+                        status_code=429,
+                    ) from exc
+
+                if _is_network_error(exc):
+                    raise GeminiExtractionError(
+                        category="network_error",
+                        message=(
+                            "Could not reach Google's Gemini API due to a network or DNS error. "
+                            "Check the backend server's internet connectivity and retry."
+                        ),
+                        status_code=503,
+                    ) from exc
+
+                # Unsupported / retired model -> immediately try next fallback model
+                if _is_model_not_found_error(exc):
+                    saw_model_not_found = True
+                    break
+
+                # Other permanent 4xx errors (excluding transient 408/429 and 404 handled above)
+                if (
+                    isinstance(exc, genai_errors.APIError)
+                    or status_code is not None
+                ) and status_code is not None and 400 <= status_code < 500 and status_code not in TRANSIENT_HTTP_CODES:
+                    raise GeminiExtractionError(
+                        category="invalid_response",
+                        message=(
+                            f"Gemini AI rejected this request (HTTP {status_code}). "
+                            "Ensure the uploaded file is a valid JPG, JPEG, PNG, or PDF timetable image."
+                        ),
+                        status_code=400,
+                    ) from exc
+
+                # Timeout -> do not double-wait on the same model; fall back directly
+                if _is_timeout_error(exc):
+                    saw_timeout = True
+                    break
+
+                # Transient rate limit or upstream high-demand 503 / 5xx
+                is_rate_limit = _is_rate_limit_error(exc)
+                is_high_demand = _is_high_demand_error(exc)
+                if is_rate_limit:
+                    saw_rate_limit = True
+                if is_high_demand:
+                    saw_high_demand = True
+
+                can_retry_same_model = (
+                    retry_idx < MAX_RETRIES_PER_MODEL
+                    and (is_high_demand or is_rate_limit or (status_code in TRANSIENT_HTTP_CODES))
+                )
+                if can_retry_same_model:
+                    delay = RETRY_BACKOFF_SECONDS * (retry_idx + 1)
+                    if _sleep_cancellable(delay, cancel_check):
+                        raise GeminiExtractionError(
+                            category="cancelled",
+                            message="Extraction job was cancelled.",
+                            status_code=499,
+                        ) from exc
+                    continue
+
+                # Exhausted retries on this model -> move to next candidate model
+                break
+
+        if interaction is not None:
             break
-        except genai_errors.APIError as exc:
-            code = getattr(exc, "code", None)
-            logger.warning("Gemini API error on model=%s (code=%s): %s", model_name, code, exc)
-            last_exc = exc
-
-            if _is_auth_error(exc):
-                raise GeminiExtractionError(
-                    category="invalid_api_key",
-                    message=(
-                        "Gemini API authentication failed. Please verify that GEMINI_API_KEY "
-                        "in backend/.env is valid and active."
-                    ),
-                    status_code=503,
-                ) from exc
-
-            if code is not None and 400 <= code < 500 and code not in TRANSIENT_HTTP_CODES:
-                raise GeminiExtractionError(
-                    category="invalid_response",
-                    message=(
-                        "Gemini AI could not process this file format or request. "
-                        "Please ensure the image is a valid JPG, JPEG, PNG, or PDF."
-                    ),
-                    status_code=400,
-                ) from exc
-
-            if model_name != candidate_models[-1]:
-                time.sleep(1.0)
-        except Exception as exc:
-            logger.warning("Failed to communicate with Gemini API on model=%s: %s", model_name, exc)
-            last_exc = exc
-            if _is_auth_error(exc):
-                raise GeminiExtractionError(
-                    category="invalid_api_key",
-                    message=(
-                        "Gemini API authentication failed. Please verify GEMINI_API_KEY in backend/.env."
-                    ),
-                    status_code=503,
-                ) from exc
-            if model_name != candidate_models[-1]:
-                time.sleep(1.0)
 
     if interaction is None:
+        attempted_str = ", ".join(candidate_models)
+        if last_exc is not None and saw_rate_limit and not saw_high_demand:
+            raise GeminiExtractionError(
+                category="rate_limited",
+                message=(
+                    "Gemini AI rate limit reached (HTTP 429). "
+                    "Please wait a minute and retry extraction."
+                ),
+                status_code=429,
+            ) from last_exc
+        if last_exc is not None and saw_high_demand:
+            raise GeminiExtractionError(
+                category="service_unavailable",
+                message=(
+                    "Google Gemini returned HTTP 503 (temporary high demand on Google's servers) "
+                    f"across fallback models ({attempted_str}). Your API key and internet connection "
+                    "are not necessarily at fault — please retry in a moment or enter the schedule manually."
+                ),
+                status_code=503,
+            ) from last_exc
+        if last_exc is not None and saw_timeout:
+            raise GeminiExtractionError(
+                category="timeout",
+                message=(
+                    f"Gemini AI timed out after {settings.GEMINI_TIMEOUT_SECONDS}s while reading "
+                    "the timetable image. Please retry extraction or enter the schedule manually."
+                ),
+                status_code=504,
+            ) from last_exc
+        if last_exc is not None and saw_model_not_found:
+            raise GeminiExtractionError(
+                category="model_not_found",
+                message=(
+                    f"Configured Gemini models ({attempted_str}) are unavailable or retired (HTTP 404). "
+                    "Update GEMINI_MODEL in backend/.env to a supported model (e.g., gemini-3.5-flash-lite)."
+                ),
+                status_code=503,
+            ) from last_exc
         if last_exc is not None and _is_rate_limit_error(last_exc):
             raise GeminiExtractionError(
                 category="rate_limited",
-                message="Gemini AI rate limit reached. Please wait a few moments and retry.",
+                message="Gemini AI rate limit reached (HTTP 429). Please wait a minute and retry.",
                 status_code=429,
             ) from last_exc
         if last_exc is not None and _is_timeout_error(last_exc):
             raise GeminiExtractionError(
                 category="timeout",
                 message=(
-                    "Gemini AI timed out while reading the timetable image. "
-                    "You can retry extraction or enter the schedule manually."
+                    f"Gemini AI timed out after {settings.GEMINI_TIMEOUT_SECONDS}s while reading "
+                    "the timetable image. You can retry extraction or enter the schedule manually."
                 ),
                 status_code=504,
             ) from last_exc
         raise GeminiExtractionError(
             category="service_unavailable",
             message=(
-                "Gemini AI service is currently unavailable or unreachable. "
-                "Check internet connectivity or try again shortly."
+                "Gemini AI returned an unexpected service error across available models "
+                f"({attempted_str}). Please retry shortly or enter the schedule manually."
             ),
             status_code=503,
         ) from last_exc

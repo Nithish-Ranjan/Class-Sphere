@@ -27,9 +27,9 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_MB: int = 10
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.1-flash-lite"
-    GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"
-    GEMINI_TIMEOUT_SECONDS: int = 45
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_FALLBACK_MODEL: str = "gemini-3.1-flash-lite"
+    GEMINI_TIMEOUT_SECONDS: int = 90
 
     # Local CPU Face Detection (YOLOv8) & Recognition (ArcFace ONNX)
     YOLO_FACE_MODEL_PATH: str = "models/detection/yolov8n_100e.pt"
