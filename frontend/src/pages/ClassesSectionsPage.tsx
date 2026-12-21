@@ -8,6 +8,12 @@ import { academicService } from '@/services/academicService';
 import { extractApiErrorMessage } from '@/services/api';
 import { timetableService } from '@/services/timetableService';
 import { AcademicStructure, RecipientDetectionResponse } from '@/types';
+import {
+  formatAcademicYear,
+  formatClassLabel,
+  formatClassSection,
+  formatSectionLabel,
+} from '@/utils/formatters';
 
 export const ClassesSectionsPage: React.FC = () => {
   const [structure, setStructure] = useState<AcademicStructure | null>(null);
@@ -15,7 +21,6 @@ export const ClassesSectionsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [selectedYearId, setSelectedYearId] = useState<string>('');
-  const [selectedSemesterId, setSelectedSemesterId] = useState<string>('');
   const [selectedSectionPair, setSelectedSectionPair] = useState<{
     departmentId: number;
     classId: number;
@@ -37,11 +42,6 @@ export const ClassesSectionsPage: React.FC = () => {
         data.academic_years.find((y) => y.is_current) || data.academic_years[0];
       if (currentYear) {
         setSelectedYearId(String(currentYear.id));
-        const currentSem =
-          currentYear.semesters.find((s) => s.is_current) || currentYear.semesters[0];
-        if (currentSem) {
-          setSelectedSemesterId(String(currentSem.id));
-        }
       }
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Failed to load academic structure.'));
@@ -59,17 +59,20 @@ export const ClassesSectionsPage: React.FC = () => {
     classId: number,
     sectionId: number
   ) => {
-    if (!selectedYearId || !selectedSemesterId) {
-      setPreviewError('Academic year and semester must be selected to inspect faculty assignments.');
+    if (!selectedYearId) {
+      setPreviewError('Academic year must be selected to inspect faculty assignments.');
       return;
     }
+    const activeYear = structure?.academic_years.find((y) => String(y.id) === selectedYearId);
+    const activeSem =
+      activeYear?.semesters.find((s) => s.is_current) || activeYear?.semesters[0];
     setSelectedSectionPair({ departmentId, classId, sectionId });
     setPreviewLoading(true);
     setPreviewError(null);
     try {
       const result = await timetableService.detectRecipients({
         academic_year_id: Number(selectedYearId),
-        semester_id: Number(selectedSemesterId),
+        semester_id: activeSem ? activeSem.id : undefined,
         department_id: departmentId,
         class_id: classId,
         section_id: sectionId,
@@ -101,9 +104,6 @@ export const ClassesSectionsPage: React.FC = () => {
     );
   }
 
-  const activeYear = structure.academic_years.find((y) => String(y.id) === selectedYearId);
-  const yearSemesters = activeYear?.semesters || [];
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -112,8 +112,7 @@ export const ClassesSectionsPage: React.FC = () => {
             Classes &amp; Sections
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Explore academic years, semesters, departments, and section-level faculty
-            coverage.
+            Explore classes (1–8), sections (A, B, C), and section-level faculty coverage.
           </p>
         </div>
 
@@ -127,9 +126,9 @@ export const ClassesSectionsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Academic Year & Semester Filter */}
+      {/* Academic Year Filter */}
       <div className="card-surface p-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label htmlFor="academic-year-view" className="label-text">
               Academic Year
@@ -138,47 +137,20 @@ export const ClassesSectionsPage: React.FC = () => {
               id="academic-year-view"
               value={selectedYearId}
               onChange={(e) => {
-                const yrId = e.target.value;
-                setSelectedYearId(yrId);
-                const yr = structure.academic_years.find((item) => String(item.id) === yrId);
-                const firstSem = yr?.semesters.find((s) => s.is_current) || yr?.semesters[0];
-                setSelectedSemesterId(firstSem ? String(firstSem.id) : '');
+                setSelectedYearId(e.target.value);
                 setRecipientPreview(null);
                 setSelectedSectionPair(null);
               }}
               className="select-control"
             >
-              {structure.academic_years.map((year) => (
-                <option key={year.id} value={year.id}>
-                  {year.label} {year.is_current ? '(Current)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="semester-view" className="label-text">
-              Semester
-            </label>
-            <select
-              id="semester-view"
-              value={selectedSemesterId}
-              onChange={(e) => {
-                setSelectedSemesterId(e.target.value);
-                setRecipientPreview(null);
-                setSelectedSectionPair(null);
-              }}
-              className="select-control"
-            >
-              {yearSemesters.length === 0 ? (
-                <option value="">No semesters available</option>
-              ) : (
-                yearSemesters.map((sem) => (
-                  <option key={sem.id} value={sem.id}>
-                    {sem.name} {sem.is_current ? '(Active)' : ''}
+              {structure.academic_years
+                .filter((y) => y.is_current)
+                .concat(structure.academic_years.filter((y) => !y.is_current && String(y.id) === selectedYearId))
+                .map((year) => (
+                  <option key={year.id} value={year.id}>
+                    {formatAcademicYear(year.label)} {year.is_current ? '(Current)' : ''}
                   </option>
-                ))
-              )}
+                ))}
             </select>
           </div>
 
@@ -201,14 +173,11 @@ export const ClassesSectionsPage: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-xl font-bold text-ink-primary">
-                    {cls.name}
+                    {formatClassLabel(cls.code || cls.name)}
                   </h2>
-                  <span className="rounded-md bg-brand-soft px-2 py-0.5 font-mono text-xs font-semibold text-brand-gold-hover">
-                    {cls.code}
-                  </span>
                 </div>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  {cls.department_name || 'Department'} • Year Level {cls.year_level}
+                  {cls.department_name || 'Department'}
                 </p>
               </div>
               <StatusBadge tone="neutral">
@@ -222,7 +191,7 @@ export const ClassesSectionsPage: React.FC = () => {
                 No sections configured for this class yet.
               </p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 {cls.sections.map((section) => {
                   const isSelected =
                     selectedSectionPair?.classId === cls.id &&
@@ -242,14 +211,14 @@ export const ClassesSectionsPage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-semibold text-ink-primary">
-                          {section.name}
+                          {formatSectionLabel(section.name)}
                         </span>
                         {isSelected && (
                           <CheckCircle2 className="h-4 w-4 text-brand-gold-hover" />
                         )}
                       </div>
                       <p className="mt-1 text-xs text-ink-secondary">
-                        Capacity: {section.capacity} students
+                        Capacity: {section.capacity}
                       </p>
                     </button>
                   );
@@ -281,15 +250,16 @@ export const ClassesSectionsPage: React.FC = () => {
           {!previewLoading && !previewError && recipientPreview && (
             <div className="mt-4">
               <p className="text-xs text-ink-secondary mb-3">
-                Scope: <strong className="text-ink-primary">{recipientPreview.class_name}</strong> —{' '}
-                <strong className="text-ink-primary">{recipientPreview.section_name}</strong> (
-                {recipientPreview.academic_year_label}, {recipientPreview.semester_name})
+                Scope:{' '}
+                <strong className="text-ink-primary">
+                  {formatClassSection(recipientPreview.class_name, recipientPreview.section_name)}
+                </strong>{' '}
+                (AY {formatAcademicYear(recipientPreview.academic_year_label)})
               </p>
 
               {recipientPreview.recipients.length === 0 ? (
                 <div className="rounded-control border border-status-warning/30 bg-status-warning-bg px-4 py-3 text-sm text-status-warning">
-                  No teachers are currently assigned to this class and section for the selected
-                  semester.
+                  No teachers are currently assigned to this class and section.
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

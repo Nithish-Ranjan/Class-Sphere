@@ -1,13 +1,14 @@
 """Two-photo attendance workflow service (YOLOv8 Face + ArcFace ONNX CPU pipeline)."""
 
 from datetime import date, datetime, timezone
+import logging
 from pathlib import Path
 from typing import Optional
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
@@ -20,7 +21,7 @@ from app.ml.face_pipeline import (
 )
 from app.ml.arcface_recognizer import cosine_similarity
 from app.ml.calibration import calibrated_confidence_pct
-from app.ml.preprocessing import FaceQualityResult
+from app.ml.preprocessing import FaceQualityResult, VisionInferenceError
 from app.models.attendance import AttendanceRecord, AttendanceSession
 from app.models.faculty import TeacherAssignment, TeacherProfile
 from app.models.student import StudentProfile
@@ -118,6 +119,7 @@ def _serialize_session(session: AttendanceSession) -> AttendanceSessionOut:
         classroom_photo_uploaded_at=session.classroom_photo_uploaded_at,
         classroom_faces_detected=session.classroom_faces_detected,
         classroom_usable_faces=session.classroom_usable_faces,
+        unidentified_faces_count=session.classroom_unidentified_faces,
         classroom_image_width=session.classroom_image_width,
         classroom_image_height=session.classroom_image_height,
         classroom_processing_ms=session.classroom_processing_ms,
@@ -676,7 +678,24 @@ async def upload_classroom_photo(
         )
 
     raw_bytes, ext = await _read_face_upload(upload_file)
-    extraction = detect_and_embed_classroom_faces(raw_bytes)
+    try:
+        extraction = detect_and_embed_classroom_faces(raw_bytes)
+    except VisionInferenceError as exc:
+        logging.getLogger("class_sphere.attendance").warning(
+            "Vision inference error during classroom upload for session %s: %s", session.id, exc
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Face detection could not process this photograph: {exc}",
+        ) from exc
+    except Exception as exc:
+        logging.getLogger("class_sphere.attendance").exception(
+            "Unexpected image processing failure for attendance session %s", session.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while processing the classroom photograph. No attendance records were changed.",
+        ) from exc
 
     if extraction.status == "unusable":
         reason_detail = "; ".join(extraction.reasons) if extraction.reasons else "Image quality check failed."
@@ -690,7 +709,16 @@ async def upload_classroom_photo(
     cls_dir.mkdir(parents=True, exist_ok=True)
     photo_path = cls_dir / f"session_{session.id}_{uuid4().hex}{ext}"
     old_path = session.classroom_photo_path
-    photo_path.write_bytes(raw_bytes)
+    try:
+        photo_path.write_bytes(raw_bytes)
+    except OSError as exc:
+        logging.getLogger("class_sphere.attendance").exception(
+            "Failed storing classroom photograph for session %s", session.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save uploaded classroom photograph. No attendance records were changed.",
+        ) from exc
 
     notes_parts = list(extraction.reasons)
     if extraction.unusable_count > 0:
@@ -739,6 +767,10 @@ async def upload_classroom_photo(
         _sync_enrolled_students_into_session(db, session)
         _evaluate_session_roster_against_classroom(session, extraction.usable_faces, combined_notes)
 
+        overlays = _build_detected_face_overlays(session)
+        unid_count = sum(1 for o in overlays if o.status == "unidentified")
+        session.classroom_unidentified_faces = unid_count
+
         record_activity(
             db,
             actor_id=actor_user.id,
@@ -747,24 +779,45 @@ async def upload_classroom_photo(
             entity_id=session.id,
             summary=(
                 f"Processed classroom photo for {session.subject_name}: "
-                f"{extraction.total_detections} face(s) detected, {len(extraction.usable_faces)} usable."
+                f"{extraction.total_detections} face(s) detected, {len(extraction.usable_faces)} usable, "
+                f"{unid_count} unidentified."
             ),
         )
         db.commit()
-    except Exception:
+    except HTTPException:
         db.rollback()
         photo_path.unlink(missing_ok=True)
         raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        photo_path.unlink(missing_ok=True)
+        logging.getLogger("class_sphere.attendance").exception(
+            "Database error saving attendance results for session %s", session.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="A database error prevented saving attendance results. Existing records were preserved.",
+        ) from exc
+    except Exception as exc:
+        db.rollback()
+        photo_path.unlink(missing_ok=True)
+        logging.getLogger("class_sphere.attendance").exception(
+            "Unexpected error saving attendance results for session %s", session.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while saving attendance. Existing records were preserved.",
+        ) from exc
 
     if old_path and old_path != str(photo_path):
         Path(old_path).unlink(missing_ok=True)
 
     detail = get_faculty_session_detail(db, teacher=teacher, session_id=session.id)
     msg = (
-        f"Detected {extraction.total_detections} face(s) ({len(extraction.usable_faces)} usable) "
-        "using local YOLOv8 + ArcFace and evaluated enrolled student profiles."
+        f"Processed photo: {detail.present_count} Present, {detail.absent_count} Absent, "
+        f"{detail.not_sure_count} Not Sure, {detail.unidentified_faces_count} unidentified face(s) detected."
         if extraction.usable_faces
-        else "Valid-quality classroom photo processed with 0 faces detected — unmatched enrolled students remain Pending Absence until attendance closes."
+        else f"Valid-quality classroom photo processed with 0 faces detected — {detail.absent_count} unmatched enrolled student(s) marked Absent."
     )
     return ClassroomUploadResponse(session=detail, message=msg)
 

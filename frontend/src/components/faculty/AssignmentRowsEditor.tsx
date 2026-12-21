@@ -1,6 +1,7 @@
 import React from 'react';
 import { BookOpen, Plus, Trash2 } from 'lucide-react';
 import { AcademicStructure, TeacherAssignmentPayload } from '@/types';
+import { formatAcademicYear, formatClassLabel, formatSectionLabel } from '@/utils/formatters';
 
 export interface AssignmentDraft {
   key: string;
@@ -24,11 +25,9 @@ export const createEmptyAssignmentDraft = (
     (c) => c.department_id === departmentId
   );
   const preferredClass =
-    deptClasses.find(
-      (c) => c.code.toUpperCase() === '5B-CSE' || c.name.toUpperCase().includes('5B')
-    ) || deptClasses[0];
+    deptClasses.find((c) => c.code === '5' || c.name === '5') || deptClasses[0];
   const preferredSection =
-    preferredClass?.sections.find((s) => s.name.toLowerCase().includes('section b')) ||
+    preferredClass?.sections.find((s) => s.name.toUpperCase() === 'B') ||
     preferredClass?.sections[0];
 
   return {
@@ -57,13 +56,13 @@ export const serializeAssignmentDrafts = (
         error: `Assignment row #${i + 1}: Subject name is required.`,
       };
     }
-    if (!row.academic_year_id || !row.semester_id || !row.class_id || !row.section_id) {
+    if (!row.academic_year_id || !row.class_id || !row.section_id) {
       return {
         payloads: [],
-        error: `Assignment row #${i + 1}: Academic year, semester, class, and section are required.`,
+        error: `Assignment row #${i + 1}: Academic year, class, and section are required.`,
       };
     }
-    const dedupeKey = `${row.academic_year_id}:${row.semester_id}:${row.class_id}:${row.section_id}:${subjectName.toLowerCase()}`;
+    const dedupeKey = `${row.academic_year_id}:${row.class_id}:${row.section_id}:${subjectName.toLowerCase()}`;
     if (seen.has(dedupeKey)) {
       return {
         payloads: [],
@@ -74,7 +73,7 @@ export const serializeAssignmentDrafts = (
 
     payloads.push({
       academic_year_id: Number(row.academic_year_id),
-      semester_id: Number(row.semester_id),
+      semester_id: Number(row.semester_id) || undefined,
       class_id: Number(row.class_id),
       section_id: Number(row.section_id),
       subject_name: subjectName,
@@ -149,10 +148,6 @@ export const AssignmentRowsEditor: React.FC<AssignmentRowsEditorProps> = ({
       ) : (
         <div className="space-y-3">
           {rows.map((row, idx) => {
-            const selectedYear = structure?.academic_years.find(
-              (y) => String(y.id) === row.academic_year_id
-            );
-            const semesters = selectedYear?.semesters || [];
             const selectedClass = deptClasses.find((c) => String(c.id) === row.class_id);
             const sections = selectedClass?.sections || [];
 
@@ -193,30 +188,13 @@ export const AssignmentRowsEditor: React.FC<AssignmentRowsEditorProps> = ({
                       }}
                       className="select-control min-h-[38px] py-1.5 text-xs"
                     >
-                      {(structure?.academic_years || []).map((yr) => (
-                        <option key={yr.id} value={yr.id}>
-                          {yr.label} {yr.is_current ? '(Current)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="label-text text-[11px]">Semester *</label>
-                    <select
-                      value={row.semester_id}
-                      onChange={(e) => handlePatchRow(row.key, { semester_id: e.target.value })}
-                      className="select-control min-h-[38px] py-1.5 text-xs"
-                    >
-                      {semesters.length === 0 ? (
-                        <option value="">No semesters</option>
-                      ) : (
-                        semesters.map((sem) => (
-                          <option key={sem.id} value={sem.id}>
-                            {sem.name}
+                      {(structure?.academic_years || [])
+                        .filter((yr) => yr.is_current || String(yr.id) === row.academic_year_id)
+                        .map((yr) => (
+                          <option key={yr.id} value={yr.id}>
+                            {formatAcademicYear(yr.label)} {yr.is_current ? '(Current)' : ''}
                           </option>
-                        ))
-                      )}
+                        ))}
                     </select>
                   </div>
 
@@ -240,7 +218,7 @@ export const AssignmentRowsEditor: React.FC<AssignmentRowsEditorProps> = ({
                       ) : (
                         deptClasses.map((cls) => (
                           <option key={cls.id} value={cls.id}>
-                            {cls.name} ({cls.code})
+                            {formatClassLabel(cls.code || cls.name)}
                           </option>
                         ))
                       )}
@@ -259,7 +237,7 @@ export const AssignmentRowsEditor: React.FC<AssignmentRowsEditorProps> = ({
                       ) : (
                         sections.map((sec) => (
                           <option key={sec.id} value={sec.id}>
-                            {sec.name}
+                            {formatSectionLabel(sec.name)}
                           </option>
                         ))
                       )}

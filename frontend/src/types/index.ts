@@ -115,7 +115,7 @@ export interface TeacherAssignment {
 
 export interface TeacherAssignmentPayload {
   academic_year_id: number;
-  semester_id: number;
+  semester_id?: number;
   class_id: number;
   section_id: number;
   subject_name: string;
@@ -412,6 +412,14 @@ export interface StudentReassignPayload {
   batch?: string | null;
 }
 
+export interface StudentUpdatePayload {
+  full_name?: string;
+  student_code?: string;
+  email?: string;
+  batch?: string | null;
+  manual_attendance_only?: boolean;
+}
+
 export interface StudentManagementActionResponse {
   message: string;
   student: StudentProfile;
@@ -597,6 +605,7 @@ export interface AttendanceSession {
   classroom_photo_uploaded_at: string | null;
   classroom_faces_detected: number;
   classroom_usable_faces: number;
+  unidentified_faces_count?: number;
   classroom_image_width?: number | null;
   classroom_image_height?: number | null;
   classroom_processing_ms?: number | null;

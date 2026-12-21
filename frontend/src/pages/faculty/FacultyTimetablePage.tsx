@@ -114,11 +114,12 @@ export const FacultyTimetablePage: React.FC = () => {
                           {slot.subject_code ? ` (${slot.subject_code})` : ''}
                         </p>
                         <p className="text-ink-secondary">
-                          {slot.class_name} • {slot.section_name}
+                          Class {slot.class_code || slot.class_name} -{' '}
+                          {slot.section_name.startsWith('Section') ? slot.section_name : `Section ${slot.section_name}`}
                           {slot.batch ? ` • Batch ${slot.batch}` : ''}
                         </p>
                         <p className="text-ink-muted">
-                          {slot.academic_year_label} • {slot.semester_name}
+                          AY {slot.academic_year_label.replace(/-/g, '–')}
                           {slot.room ? ` • Room ${slot.room}` : ''}
                         </p>
                       </div>
@@ -157,12 +158,11 @@ export const FacultyTimetablePage: React.FC = () => {
                     {a.subject_code ? ` (${a.subject_code})` : ''}
                   </p>
                   <p className="text-ink-secondary">
-                    {a.class_name} ({a.class_code}) • {a.section_name}
+                    Class {a.class_code} -{' '}
+                    {a.section_name.startsWith('Section') ? a.section_name : `Section ${a.section_name}`}
                   </p>
                   <div className="flex items-center justify-between text-[11px] text-ink-muted pt-1">
-                    <span>
-                      {a.academic_year_label} • {a.semester_name}
-                    </span>
+                    <span>AY {a.academic_year_label.replace(/-/g, '–')}</span>
                     <span className="font-mono font-semibold text-ink-primary">
                       {a.student_count} students
                     </span>
@@ -177,7 +177,7 @@ export const FacultyTimetablePage: React.FC = () => {
                 <tr>
                   <th className="px-3 py-2.5">Subject</th>
                   <th className="px-3 py-2.5">Class &amp; Section</th>
-                  <th className="px-3 py-2.5">Academic Term</th>
+                  <th className="px-3 py-2.5">Academic Year</th>
                   <th className="px-3 py-2.5 text-right">Enrolled Students</th>
                 </tr>
               </thead>
@@ -189,10 +189,11 @@ export const FacultyTimetablePage: React.FC = () => {
                       {a.subject_code ? ` (${a.subject_code})` : ''}
                     </td>
                     <td className="px-3 py-2.5 text-ink-secondary">
-                      {a.class_name} ({a.class_code}) • {a.section_name}
+                      Class {a.class_code} -{' '}
+                      {a.section_name.startsWith('Section') ? a.section_name : `Section ${a.section_name}`}
                     </td>
                     <td className="px-3 py-2.5 text-ink-secondary">
-                      {a.academic_year_label} • {a.semester_name}
+                      AY {a.academic_year_label.replace(/-/g, '–')}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono font-semibold text-ink-primary">
                       {a.student_count}

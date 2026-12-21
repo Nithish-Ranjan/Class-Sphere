@@ -16,6 +16,7 @@ import { extractApiErrorMessage } from '@/services/api';
 import { attendanceService } from '@/services/attendanceService';
 import { studentService } from '@/services/studentService';
 import { StudentAttendanceSession, StudentProfile } from '@/types';
+import { formatClassSection } from '@/utils/formatters';
 
 export const StudentAttendancePage: React.FC = () => {
   const [profile, setProfile] = useState<StudentProfile | null>(null);
@@ -164,7 +165,7 @@ export const StudentAttendancePage: React.FC = () => {
                       </StatusBadge>
                     </div>
                     <p className="text-xs text-ink-secondary mt-0.5">
-                      {s.faculty_name} • {s.class_name} ({s.section_name})
+                      {s.faculty_name} • {formatClassSection(s.class_name, s.section_name)}
                       {s.batch ? ` • Batch ${s.batch}` : ''} • {s.session_date}
                     </p>
                   </div>

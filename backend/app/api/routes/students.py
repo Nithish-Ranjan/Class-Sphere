@@ -21,6 +21,7 @@ from app.schemas.student import (
     StudentProfileOut,
     StudentReassignRequest,
     StudentStatusUpdateRequest,
+    StudentUpdateRequest,
 )
 from app.schemas.student_portal import StudentActivityResponse, StudentDashboardResponse
 from app.services.student_portal_service import (
@@ -42,6 +43,7 @@ from app.services.student_service import (
     remove_student_from_class,
     update_student_account_status,
     update_student_consent,
+    update_student_profile,
 )
 
 router = APIRouter(prefix="/students", tags=["Students & Biometric Enrollment"])
@@ -204,6 +206,22 @@ def get_student(
 ) -> StudentProfileOut:
     """Retrieve detailed student profile and historical attendance count (HOD only)."""
     return get_student_detail(db, actor_user=auth.user, student_id=student_id)
+
+
+@router.patch("/{student_id}", response_model=StudentManagementActionResponse)
+def edit_student(
+    payload: StudentUpdateRequest,
+    student_id: int = ApiPath(..., gt=0),
+    auth: AuthContext = Depends(require_hod),
+    db: Session = Depends(get_db),
+) -> StudentManagementActionResponse:
+    """Edit student profile metadata (name, ID, email, batch) without altering class or attendance history."""
+    return update_student_profile(
+        db,
+        actor_user=auth.user,
+        student_id=student_id,
+        payload=payload,
+    )
 
 
 @router.post("/{student_id}/remove-enrollment", response_model=StudentManagementActionResponse)

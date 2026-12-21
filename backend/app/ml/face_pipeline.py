@@ -549,7 +549,7 @@ class EnrolledStudentCandidate:
 
 @dataclass(frozen=True)
 class ClassroomRosterDecision:
-    """Provisional classroom verification verdict for an enrolled biometric student."""
+    """Automatic classroom verification verdict for an enrolled biometric student."""
 
     student_id: int
     selfie_status: Literal["verified", "uncertain", "failed", "missing", "pending"]
@@ -559,7 +559,7 @@ class ClassroomRosterDecision:
     classroom_similarity_selfie: Optional[float]
     calibrated_confidence_pct: Optional[float]
     matched_face_index: Optional[int]
-    final_status: Literal["present", "not_sure", "pending"]
+    final_status: Literal["present", "not_sure", "absent", "pending"]
     decision_reasons: list[str] = field(default_factory=list)
 
 
@@ -726,9 +726,9 @@ def evaluate_classroom_roster(
                     classroom_similarity_selfie=None,
                     calibrated_confidence_pct=None,
                     matched_face_index=None,
-                    final_status="pending",
+                    final_status="absent",
                     decision_reasons=list(classroom_extraction_reasons)
-                    or ["Not detected in classroom photograph — pending until attendance closes."],
+                    or ["Not detected or matched in processed classroom photograph."],
                 )
             continue
 
@@ -808,9 +808,9 @@ def evaluate_classroom_roster(
                     classroom_similarity_selfie=round(best_selfie, 4) if best_selfie is not None else None,
                     calibrated_confidence_pct=conf_pct,
                     matched_face_index=None,
-                    final_status="pending",
+                    final_status="absent",
                     decision_reasons=[
-                        "Not detected in classroom photograph — pending until attendance closes."
+                        "Not detected or matched in processed classroom photograph."
                     ],
                 )
         else:

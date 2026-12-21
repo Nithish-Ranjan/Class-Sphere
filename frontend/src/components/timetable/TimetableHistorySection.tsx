@@ -75,7 +75,8 @@ export const TimetableHistorySection: React.FC<TimetableHistorySectionProps> = (
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-display text-lg font-bold text-ink-primary">
-                        {tt.class_name} — {tt.section_name}
+                        Class {tt.class_name.replace(/^Class\s+/i, '')} -{' '}
+                        {tt.section_name.startsWith('Section') ? tt.section_name : `Section ${tt.section_name}`}
                       </h3>
                       <StatusBadge tone="success">
                         {tt.status.toUpperCase()} • v{tt.latest_version_number} (Latest)
@@ -86,7 +87,7 @@ export const TimetableHistorySection: React.FC<TimetableHistorySectionProps> = (
                     </div>
                     <p className="text-xs text-ink-secondary">
                       {tt.department_name} ({tt.department_code}) • AY{' '}
-                      {tt.academic_year_label} • {tt.semester_name}
+                      {tt.academic_year_label.replace(/-/g, '–')}
                     </p>
                     <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-ink-muted">
                       <span className="inline-flex items-center gap-1.5">

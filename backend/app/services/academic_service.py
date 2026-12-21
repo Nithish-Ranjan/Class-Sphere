@@ -91,11 +91,53 @@ def get_academic_structure(db: Session, department_id: Optional[int] = None) -> 
     )
 
 
+VALID_CLASS_VALUES = {str(n) for n in range(1, 9)}
+VALID_SECTION_VALUES = {"A", "B", "C"}
+
+
+def validate_numeric_class_section_values(class_value: str, section_value: str) -> tuple[str, str]:
+    """Validate that Class is numeric 1-8 and Section is strictly A, B, or C."""
+    cls_clean = class_value.strip()
+    sec_clean = section_value.strip().upper()
+    if sec_clean.startswith("SECTION "):
+        sec_clean = sec_clean[8:].strip()
+    if cls_clean not in VALID_CLASS_VALUES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Class must be a numeric value between 1 and 8.",
+        )
+    if sec_clean not in VALID_SECTION_VALUES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Section must be one of A, B, or C.",
+        )
+    return cls_clean, sec_clean
+
+
+def resolve_default_semester(db: Session, academic_year_id: int) -> Semester:
+    """Resolve the active/default semester for an academic year when omitted by semester-free workflows."""
+    semester = (
+        db.execute(
+            select(Semester)
+            .where(Semester.academic_year_id == academic_year_id)
+            .order_by(Semester.is_current.desc(), Semester.term_number.asc())
+        )
+        .scalars()
+        .first()
+    )
+    if not semester:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No internal semester record is configured for the selected academic year.",
+        )
+    return semester
+
+
 def validate_academic_scope(
     db: Session,
     *,
     academic_year_id: int,
-    semester_id: int,
+    semester_id: Optional[int] = None,
     department_id: int,
     class_id: int,
     section_id: int,
@@ -108,12 +150,15 @@ def validate_academic_scope(
             detail="Selected academic year was not found.",
         )
 
-    semester = db.get(Semester, semester_id)
-    if not semester or semester.academic_year_id != academic_year.id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Selected semester does not belong to the chosen academic year.",
-        )
+    if semester_id is None:
+        semester = resolve_default_semester(db, academic_year.id)
+    else:
+        semester = db.get(Semester, semester_id)
+        if not semester or semester.academic_year_id != academic_year.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selected semester does not belong to the chosen academic year.",
+            )
 
     department = db.get(Department, department_id)
     if not department:

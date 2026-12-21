@@ -229,7 +229,9 @@ def test_2_faculty_only_classroom_capture_visual_boxes_and_review(client, seeded
     assert detail["classroom_image_width"] > 0
     assert detail["classroom_image_height"] > 0
     assert detail["present_count"] == 1
-    assert detail["pending_count"] == 1
+    assert detail["absent_count"] == 1
+    assert detail["pending_count"] == 0
+    assert detail["unidentified_faces_count"] == 1
 
     # Visual bounding box overlays: 1 verified (green) + 1 unidentified (grey, Person B unregistered)
     overlays = detail["detected_faces"]
@@ -377,7 +379,7 @@ def test_5_calibrated_85_threshold_blur_occlusion_and_1to1_uniqueness():
     assert decisions[1].calibrated_confidence_pct > 85.0
     assert decisions[2].final_status == "not_sure"
     assert decisions[2].calibrated_confidence_pct <= 85.0
-    assert decisions[3].final_status == "pending"
+    assert decisions[3].final_status == "absent"
 
     # Two students BOTH >85% on the SAME single face (0.75 vs 0.55 -> > margin) -> 1-to-1 ensures ONLY top student gets PRESENT, never counting one face twice!
     one_to_one = evaluate_classroom_roster(

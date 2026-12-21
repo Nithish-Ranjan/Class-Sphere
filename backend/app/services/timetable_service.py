@@ -170,7 +170,7 @@ def detect_recipients(
     db: Session,
     *,
     academic_year_id: int,
-    semester_id: int,
+    semester_id: Optional[int] = None,
     department_id: int,
     class_id: int,
     section_id: int,
@@ -358,7 +358,7 @@ async def extract_and_validate_timetable(
     *,
     current_user: User,
     academic_year_id: int,
-    semester_id: int,
+    semester_id: Optional[int] = None,
     department_id: int,
     class_id: int,
     section_id: int,
@@ -444,7 +444,7 @@ async def publish_timetable(
     *,
     current_user: User,
     academic_year_id: int,
-    semester_id: int,
+    semester_id: Optional[int] = None,
     department_id: int,
     class_id: int,
     section_id: int,
@@ -499,11 +499,12 @@ async def publish_timetable(
         class_id=class_id,
         section_id=section_id,
     )
+    resolved_semester_id = recipient_info.semester_id
 
     validated_entries, report, resolved_mappings = validate_timetable_entries(
         db,
         academic_year_id=academic_year_id,
-        semester_id=semester_id,
+        semester_id=resolved_semester_id,
         department_id=department_id,
         class_id=class_id,
         section_id=section_id,
@@ -542,7 +543,7 @@ async def publish_timetable(
                 )
                 .where(
                     Timetable.academic_year_id == academic_year_id,
-                    Timetable.semester_id == semester_id,
+                    Timetable.semester_id == resolved_semester_id,
                     Timetable.department_id == department_id,
                     Timetable.class_id == class_id,
                     Timetable.section_id == section_id,
@@ -574,7 +575,7 @@ async def publish_timetable(
         if existing_timetable is None:
             existing_timetable = Timetable(
                 academic_year_id=academic_year_id,
-                semester_id=semester_id,
+                semester_id=resolved_semester_id,
                 department_id=department_id,
                 class_id=class_id,
                 section_id=section_id,

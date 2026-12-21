@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
+from typing import Optional
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
@@ -208,7 +209,7 @@ async def create_extraction_job(
     *,
     current_user: User,
     academic_year_id: int,
-    semester_id: int,
+    semester_id: Optional[int] = None,
     department_id: int,
     class_id: int,
     section_id: int,
@@ -224,7 +225,7 @@ async def create_extraction_job(
             detail="You are only authorized to verify timetables for your assigned department.",
         )
 
-    validate_academic_scope(
+    _yr, resolved_sem, _dept, _cls, _sec = validate_academic_scope(
         db,
         academic_year_id=academic_year_id,
         semester_id=semester_id,
@@ -232,6 +233,7 @@ async def create_extraction_job(
         class_id=class_id,
         section_id=section_id,
     )
+    resolved_semester_id = resolved_sem.id
 
     sanitized_name, extension, verified_mime, raw_bytes, checksum = await _validate_and_read_upload(upload_file)
 
@@ -242,7 +244,7 @@ async def create_extraction_job(
             .where(
                 ExtractionJob.created_by_id == current_user.id,
                 ExtractionJob.academic_year_id == academic_year_id,
-                ExtractionJob.semester_id == semester_id,
+                ExtractionJob.semester_id == resolved_semester_id,
                 ExtractionJob.department_id == department_id,
                 ExtractionJob.class_id == class_id,
                 ExtractionJob.section_id == section_id,
@@ -266,7 +268,7 @@ async def create_extraction_job(
         id=job_id,
         created_by_id=current_user.id,
         academic_year_id=academic_year_id,
-        semester_id=semester_id,
+        semester_id=resolved_semester_id,
         department_id=department_id,
         class_id=class_id,
         section_id=section_id,

@@ -15,6 +15,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { extractApiErrorMessage } from '@/services/api';
 import { studentService } from '@/services/studentService';
 import { FaceEnrollmentResponse, StudentProfile } from '@/types';
+import { formatAcademicYear, formatClassSection } from '@/utils/formatters';
 
 export const StudentEnrollmentPage: React.FC = () => {
   const [profile, setProfile] = useState<StudentProfile | null>(null);
@@ -180,7 +181,8 @@ export const StudentEnrollmentPage: React.FC = () => {
           {profile.full_name} ({profile.student_code})
         </h1>
         <p className="text-sm text-ink-secondary">
-          {profile.class_name} • {profile.section_name} • {profile.academic_year_label}
+          {formatClassSection(profile.class_code || profile.class_name, profile.section_name)} • AY{' '}
+          {formatAcademicYear(profile.academic_year_label)}
           {profile.batch ? ` • Batch ${profile.batch}` : ''}
         </p>
       </section>

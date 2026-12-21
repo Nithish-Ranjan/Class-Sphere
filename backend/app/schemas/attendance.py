@@ -76,6 +76,7 @@ class AttendanceSessionOut(BaseModel):
     classroom_photo_uploaded_at: Optional[datetime] = None
     classroom_faces_detected: int
     classroom_usable_faces: int
+    unidentified_faces_count: int = 0
     classroom_image_width: Optional[int] = None
     classroom_image_height: Optional[int] = None
     classroom_processing_ms: Optional[int] = None

@@ -245,13 +245,13 @@ def test_two_photo_attendance_workflow_uncertainty_closure_and_manual_review(cli
     detail = cls_up.json()["session"]
     assert detail["present_count"] == 1
     assert detail["not_sure_count"] == 2
-    assert detail["pending_count"] == 1
-    assert detail["absent_count"] == 0  # MUST NOT finalize Absent while session is open!
+    assert detail["absent_count"] == 1
+    assert detail["pending_count"] == 0
 
     rec_by_code = {r["student_code"]: r for r in detail["records"]}
     assert rec_by_code["STU-A1"]["final_status"] == "present"
     assert rec_by_code["STU-B2"]["final_status"] == "not_sure"
-    assert rec_by_code["STU-C3"]["final_status"] == "pending"
+    assert rec_by_code["STU-C3"]["final_status"] == "absent"
     assert rec_by_code["STU-D4"]["final_status"] == "not_sure"
 
     # Close Attendance -> Gamma becomes ABSENT; Alpha stays PRESENT; Beta & Delta stay NOT SURE
@@ -374,7 +374,7 @@ def test_classroom_photo_all_matched_registered_profiles_and_ambiguous_identitie
     assert r2["STU-102"]["final_status"] == "present"     # Confident match
     assert r2["STU-101"]["final_status"] == "not_sure"    # Identity ambiguous with STU-103
     assert r2["STU-103"]["final_status"] == "not_sure"    # Identity ambiguous with STU-101
-    assert r2["STU-104"]["final_status"] == "pending"     # Not detected -> Pending Absence while open
+    assert r2["STU-104"]["final_status"] == "absent"      # Not detected -> Automatically marked Absent on valid photo
 
     c2 = client.post(f"/api/v1/attendance/sessions/{s2['id']}/close", headers=alice_headers).json()
     assert c2["present_count"] == 1
@@ -397,8 +397,9 @@ def test_classroom_photo_all_matched_registered_profiles_and_ambiguous_identitie
     assert up3.status_code == 200
     d3 = up3.json()["session"]
     assert d3["classroom_faces_detected"] == 0
-    assert d3["pending_count"] == 4
-    assert d3["absent_count"] == 0  # Still open!
+    assert d3["pending_count"] == 0
+    assert d3["absent_count"] == 4  # Valid-quality photo with 0 faces marks enrolled students Absent
+    assert d3["unidentified_faces_count"] == 0
     c3 = client.post(f"/api/v1/attendance/sessions/{s3['id']}/close", headers=alice_headers).json()
     assert c3["absent_count"] == 4
     assert c3["pending_count"] == 0

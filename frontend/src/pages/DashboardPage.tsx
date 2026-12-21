@@ -18,6 +18,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { extractApiErrorMessage } from '@/services/api';
 import { dashboardService } from '@/services/dashboardService';
 import { DashboardOverview } from '@/types';
+import { formatAcademicYear } from '@/utils/formatters';
 
 function formatDateTime(value: string | null): string {
   if (!value) return 'Not yet published';
@@ -85,7 +86,7 @@ export const DashboardPage: React.FC = () => {
               </StatusBadge>
               <StatusBadge tone="neutral">
                 <Calendar className="h-3.5 w-3.5" />
-                AY {overview.current_academic_year} • {overview.current_semester}
+                AY {formatAcademicYear(overview.current_academic_year)}
               </StatusBadge>
             </div>
             <h1 className="font-display text-2xl font-bold text-ink-primary sm:text-3xl">

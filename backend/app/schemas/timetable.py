@@ -136,7 +136,7 @@ class TimetableValidationRequest(BaseModel):
     """Payload to re-validate HOD-edited timetable rows deterministically."""
 
     academic_year_id: int = Field(..., gt=0)
-    semester_id: int = Field(..., gt=0)
+    semester_id: Optional[int] = Field(default=None, gt=0)
     department_id: int = Field(..., gt=0)
     class_id: int = Field(..., gt=0)
     section_id: int = Field(..., gt=0)

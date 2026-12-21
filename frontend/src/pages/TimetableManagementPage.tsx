@@ -21,6 +21,7 @@ import { TimetableVerificationWorkspace } from '@/components/timetable/Timetable
 import { VerificationReportPanel } from '@/components/timetable/VerificationReportPanel';
 import { academicService } from '@/services/academicService';
 import { extractApiErrorMessage } from '@/services/api';
+import { formatAcademicYear, formatClassLabel, formatSectionLabel } from '@/utils/formatters';
 import { facultyService } from '@/services/facultyService';
 import { timetableService } from '@/services/timetableService';
 import { useBackendHealth } from '@/hooks/useBackendHealth';
@@ -179,14 +180,6 @@ export const TimetableManagementPage: React.FC = () => {
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  const availableSemesters = useMemo(() => {
-    if (!structure || !academicYearId) return [];
-    const yr = structure.academic_years.find(
-      (item) => String(item.id) === academicYearId
-    );
-    return yr?.semesters || [];
-  }, [structure, academicYearId]);
-
   const availableClasses = useMemo(() => {
     if (!structure || !departmentId) return [];
     return structure.classes.filter(
@@ -221,7 +214,7 @@ export const TimetableManagementPage: React.FC = () => {
 
   // Automatic backend recipient detection whenever all 5 academic fields are set
   useEffect(() => {
-    if (!academicYearId || !semesterId || !departmentId || !classId || !sectionId) {
+    if (!academicYearId || !departmentId || !classId || !sectionId) {
       setRecipientData(null);
       setRecipientError(null);
       return;
@@ -234,7 +227,6 @@ export const TimetableManagementPage: React.FC = () => {
     timetableService
       .detectRecipients({
         academic_year_id: Number(academicYearId),
-        semester_id: Number(semesterId),
         department_id: Number(departmentId),
         class_id: Number(classId),
         section_id: Number(sectionId),
@@ -266,37 +258,35 @@ export const TimetableManagementPage: React.FC = () => {
       setHodApproved(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [academicYearId, semesterId, departmentId, classId, sectionId]);
+  }, [academicYearId, departmentId, classId, sectionId]);
 
   const selectedLabels = useMemo(() => {
-    const yearLabel =
-      structure?.academic_years.find((y) => String(y.id) === academicYearId)
-        ?.label || '—';
-    const semLabel =
-      availableSemesters.find((s) => String(s.id) === semesterId)?.name || '—';
+    const yearLabel = formatAcademicYear(
+      structure?.academic_years.find((y) => String(y.id) === academicYearId)?.label
+    );
     const deptLabel =
       structure?.departments.find((d) => String(d.id) === departmentId)?.name ||
       '—';
-    const classLabel =
-      availableClasses.find((c) => String(c.id) === classId)?.name || '—';
-    const sectionLabel =
-      availableSections.find((s) => String(s.id) === sectionId)?.name || '—';
-    return { yearLabel, semLabel, deptLabel, classLabel, sectionLabel };
+    const classLabel = formatClassLabel(
+      availableClasses.find((c) => String(c.id) === classId)?.code ||
+        availableClasses.find((c) => String(c.id) === classId)?.name
+    );
+    const sectionLabel = formatSectionLabel(
+      availableSections.find((s) => String(s.id) === sectionId)?.name
+    );
+    return { yearLabel, deptLabel, classLabel, sectionLabel };
   }, [
     structure,
     academicYearId,
-    semesterId,
     departmentId,
     classId,
     sectionId,
-    availableSemesters,
     availableClasses,
     availableSections,
   ]);
 
   const scopeReady =
     Boolean(academicYearId) &&
-    Boolean(semesterId) &&
     Boolean(departmentId) &&
     Boolean(classId) &&
     Boolean(sectionId);
@@ -402,7 +392,7 @@ export const TimetableManagementPage: React.FC = () => {
 
     const formData = new FormData();
     formData.append('academic_year_id', academicYearId);
-    formData.append('semester_id', semesterId);
+    if (semesterId) formData.append('semester_id', semesterId);
     formData.append('department_id', departmentId);
     formData.append('class_id', classId);
     formData.append('section_id', sectionId);
@@ -582,7 +572,6 @@ export const TimetableManagementPage: React.FC = () => {
     try {
       const result = await timetableService.revalidateEntries({
         academic_year_id: Number(academicYearId),
-        semester_id: Number(semesterId),
         department_id: Number(departmentId),
         class_id: Number(classId),
         section_id: Number(sectionId),
@@ -623,7 +612,7 @@ export const TimetableManagementPage: React.FC = () => {
 
     const formData = new FormData();
     formData.append('academic_year_id', academicYearId);
-    formData.append('semester_id', semesterId);
+    if (semesterId) formData.append('semester_id', semesterId);
     formData.append('department_id', departmentId);
     formData.append('class_id', classId);
     formData.append('section_id', sectionId);
@@ -747,35 +736,17 @@ export const TimetableManagementPage: React.FC = () => {
                   className="select-control"
                 >
                   <option value="">Select academic year</option>
-                  {structure?.academic_years.map((year) => (
-                    <option key={year.id} value={year.id}>
-                      {year.label} {year.is_current ? '(Current)' : ''}
-                    </option>
-                  ))}
+                  {structure?.academic_years
+                    .filter((y) => y.is_current || String(y.id) === academicYearId)
+                    .map((year) => (
+                      <option key={year.id} value={year.id}>
+                        {formatAcademicYear(year.label)} {year.is_current ? '(Current)' : ''}
+                      </option>
+                    ))}
                 </select>
               </div>
 
               <div>
-                <label htmlFor="tt-semester" className="label-text">
-                  Semester *
-                </label>
-                <select
-                  id="tt-semester"
-                  value={semesterId}
-                  onChange={(e) => setSemesterId(e.target.value)}
-                  disabled={!academicYearId}
-                  className="select-control"
-                >
-                  <option value="">Select semester</option>
-                  {availableSemesters.map((sem) => (
-                    <option key={sem.id} value={sem.id}>
-                      {sem.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
                 <label htmlFor="tt-department" className="label-text">
                   Department *
                 </label>
@@ -831,7 +802,7 @@ export const TimetableManagementPage: React.FC = () => {
                   <option value="">Select class</option>
                   {availableClasses.map((cls) => (
                     <option key={cls.id} value={cls.id}>
-                      {cls.name}
+                      {formatClassLabel(cls.code || cls.name)}
                     </option>
                   ))}
                 </select>
@@ -851,7 +822,7 @@ export const TimetableManagementPage: React.FC = () => {
                   <option value="">Select section</option>
                   {availableSections.map((sec) => (
                     <option key={sec.id} value={sec.id}>
-                      {sec.name}
+                      {formatSectionLabel(sec.name)}
                     </option>
                   ))}
                 </select>
@@ -1165,12 +1136,6 @@ export const TimetableManagementPage: React.FC = () => {
                 </dd>
               </div>
               <div className="flex justify-between gap-4 border-b border-border-subtle pb-1.5">
-                <dt className="text-ink-muted">Semester</dt>
-                <dd className="font-semibold text-ink-primary text-right">
-                  {selectedLabels.semLabel}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-4 border-b border-border-subtle pb-1.5">
                 <dt className="text-ink-muted">Department</dt>
                 <dd className="font-semibold text-ink-primary text-right">
                   {selectedLabels.deptLabel}
@@ -1294,12 +1259,6 @@ export const TimetableManagementPage: React.FC = () => {
               <span className="text-ink-muted">Academic Year:</span>
               <span className="font-semibold text-ink-primary">
                 {selectedLabels.yearLabel}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-ink-muted">Semester:</span>
-              <span className="font-semibold text-ink-primary">
-                {selectedLabels.semLabel}
               </span>
             </div>
             <div className="flex justify-between">

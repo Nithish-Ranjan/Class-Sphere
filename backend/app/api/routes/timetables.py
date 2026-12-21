@@ -37,7 +37,7 @@ router = APIRouter(prefix="/timetables", tags=["Timetables"])
 @router.get("/recipients", response_model=RecipientDetectionResponse)
 def get_recipients(
     academic_year_id: int = Query(..., gt=0),
-    semester_id: int = Query(..., gt=0),
+    semester_id: Optional[int] = Query(default=None, gt=0),
     department_id: int = Query(..., gt=0),
     class_id: int = Query(..., gt=0),
     section_id: int = Query(..., gt=0),
@@ -63,7 +63,7 @@ def get_recipients(
 )
 async def start_extraction_job(
     academic_year_id: int = Form(..., gt=0),
-    semester_id: int = Form(..., gt=0),
+    semester_id: Optional[int] = Form(default=None, gt=0),
     department_id: int = Form(..., gt=0),
     class_id: int = Form(..., gt=0),
     section_id: int = Form(..., gt=0),
@@ -115,7 +115,7 @@ def cancel_extraction(
 @router.post("/extract", response_model=TimetableExtractionResponse)
 async def extract_timetable(
     academic_year_id: int = Form(..., gt=0),
-    semester_id: int = Form(..., gt=0),
+    semester_id: Optional[int] = Form(default=None, gt=0),
     department_id: int = Form(..., gt=0),
     class_id: int = Form(..., gt=0),
     section_id: int = Form(..., gt=0),
@@ -169,7 +169,7 @@ def validate_timetable(
 @router.post("/publish", response_model=TimetablePublishResponse)
 async def publish(
     academic_year_id: int = Form(..., gt=0),
-    semester_id: int = Form(..., gt=0),
+    semester_id: Optional[int] = Form(default=None, gt=0),
     department_id: int = Form(..., gt=0),
     class_id: int = Form(..., gt=0),
     section_id: int = Form(..., gt=0),

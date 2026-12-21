@@ -651,3 +651,103 @@ def test_5_permanent_student_deletion_anonymization_and_isolation(client, db_ses
     rec_names = {r["student_name"] for r in sess_detail.json()["records"]}
     assert "Deleted Student (Anonymized)" in rec_names
     assert "Keep Safe Student" in rec_names
+
+
+def test_6_mini_project_edit_student_semester_free_and_crash_safety(client, db_session, seeded_context):
+    hod_headers = {"Authorization": f"Bearer {_login_hod(client).json()['access_token']}"}
+    cls_a = seeded_context["cls_y2"]
+    sec_a = seeded_context["sec_a"]
+    dept = seeded_context["dept"]
+    year = seeded_context["year"]
+
+    # Semester-free recipient detection
+    rec_res = client.get(
+        "/api/v1/timetables/recipients",
+        params={
+            "academic_year_id": year.id,
+            "department_id": dept.id,
+            "class_id": cls_a.id,
+            "section_id": sec_a.id,
+        },
+        headers=hod_headers,
+    )
+    assert rec_res.status_code == 200
+    assert rec_res.json()["academic_year_label"] == "2026-2027"
+
+    # HOD Student Edit (PATCH /api/v1/students/{id})
+    created = client.post(
+        "/api/v1/students",
+        json={
+            "student_code": "STU-EDIT-1",
+            "full_name": "Original Name",
+            "email": "orig_edit@classsphere.edu",
+            "password": "StudentPass123!",
+            "academic_year_id": year.id,
+            "department_id": dept.id,
+            "class_id": cls_a.id,
+            "section_id": sec_a.id,
+        },
+        headers=hod_headers,
+    )
+    assert created.status_code == 201
+    sid = created.json()["id"]
+
+    edited = client.patch(
+        f"/api/v1/students/{sid}",
+        json={"full_name": "Updated Student Name", "batch": "b2"},
+        headers=hod_headers,
+    )
+    assert edited.status_code == 200
+    assert edited.json()["student"]["full_name"] == "Updated Student Name"
+    assert edited.json()["student"]["batch"] == "B2"
+
+    # Verify attendance invalid/corrupted upload crash safety (no partial absent writes)
+    teacher = db_session.scalar(select(TeacherProfile).where(TeacherProfile.teacher_code == "FAC-001"))
+    assert teacher is not None
+    client.post(
+        f"/api/v1/faculty/{teacher.id}/enable-login",
+        json={"password": "FacultyPass123!"},
+        headers=hod_headers,
+    )
+    fac_headers = {
+        "Authorization": f"Bearer {client.post('/api/v1/auth/login', json={'email': teacher.email, 'password': 'FacultyPass123!', 'portal': 'teacher'}).json()['access_token']}"
+    }
+    sess = client.post(
+        "/api/v1/attendance/sessions",
+        json={"assignment_id": db_session.scalar(select(TeacherAssignment.id).where(TeacherAssignment.teacher_id == teacher.id))},
+        headers=fac_headers,
+    )
+    assert sess.status_code == 201
+    sess_id = sess.json()["id"]
+
+    # Upload invalid non-image bytes -> 400, backend stays alive, student stays pending (NOT absent)
+    bad = client.post(
+        f"/api/v1/attendance/sessions/{sess_id}/classroom-photo",
+        files={"file": ("corrupt.jpg", b"not-a-real-jpeg", "image/jpeg")},
+        headers=fac_headers,
+    )
+    assert bad.status_code == 400
+
+    # Backend remains healthy and attendance record was NOT falsely marked absent
+    assert client.get("/api/v1/health").status_code == 200
+    detail_after = client.get(f"/api/v1/attendance/sessions/{sess_id}", headers=fac_headers).json()
+    assert detail_after["absent_count"] == 0
+    assert detail_after["pending_count"] == 1
+    assert detail_after["unidentified_faces_count"] == 0
+
+    # Semester-free faculty assignment addition
+    carol = next(
+        t for t in client.get("/api/v1/faculty", headers=hod_headers).json()["items"]
+        if t["teacher_code"] == "FAC-003"
+    )
+    add_no_sem = client.post(
+        f"/api/v1/faculty/{carol['id']}/assignments",
+        json={
+            "academic_year_id": year.id,
+            "class_id": cls_a.id,
+            "section_id": seeded_context["sec_empty"].id,
+            "subject_name": "Distributed Systems",
+        },
+        headers=hod_headers,
+    )
+    assert add_no_sem.status_code == 201

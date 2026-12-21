@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Activity,
   BarChart3,
-  Bell,
   BookOpenText,
   CalendarClock,
   ClipboardCheck,
@@ -19,7 +18,6 @@ const FACULTY_NAV_ITEMS: PortalNavItem[] = [
   { to: '/faculty/class-log', label: 'Class Log', icon: BookOpenText },
   { to: '/faculty/activity', label: 'Activity', icon: Activity },
   { to: '/faculty/activity-comparison', label: 'Comparison', icon: BarChart3 },
-  { to: '/faculty/notifications', label: 'Notifications', icon: Bell },
   { to: '/faculty/sos', label: 'SOS', icon: Siren },
   { to: '/faculty/profile', label: 'Profile', icon: UserCircle2 },
 ];

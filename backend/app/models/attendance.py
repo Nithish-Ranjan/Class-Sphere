@@ -83,6 +83,9 @@ class AttendanceSession(Base):
     )
     classroom_faces_detected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     classroom_usable_faces: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    classroom_unidentified_faces: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     classroom_image_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     classroom_image_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
     classroom_processing_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

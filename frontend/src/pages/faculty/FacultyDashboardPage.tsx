@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Bell,
   CalendarClock,
   ClipboardCheck,
   Clock,
@@ -78,7 +77,7 @@ export const FacultyDashboardPage: React.FC = () => {
       )}
 
       {/* Next Scheduled Class + Focused KPI Summary Cards */}
-      <section className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-5 md:grid-cols-3">
         <div className="card-surface p-5 space-y-2">
           <div className="flex items-center justify-between text-ink-muted">
             <span className="text-xs font-semibold uppercase tracking-wider">
@@ -92,8 +91,10 @@ export const FacultyDashboardPage: React.FC = () => {
                 {data.next_scheduled_class.subject_name}
               </p>
               <p className="text-xs text-ink-secondary">
-                {data.next_scheduled_class.class_code} •{' '}
-                {data.next_scheduled_class.section_name}
+                Class {data.next_scheduled_class.class_code} -{' '}
+                {data.next_scheduled_class.section_name.startsWith('Section')
+                  ? data.next_scheduled_class.section_name
+                  : `Section ${data.next_scheduled_class.section_name}`}
                 {data.next_scheduled_class.batch
                   ? ` [${data.next_scheduled_class.batch}]`
                   : ''}
@@ -126,22 +127,6 @@ export const FacultyDashboardPage: React.FC = () => {
             {data.todays_attendance_summary.not_sure_count} manual review •{' '}
             {data.todays_attendance_summary.absent_count} absent
           </p>
-        </Link>
-
-        <Link
-          to="/faculty/notifications"
-          className="card-surface p-5 space-y-2 hover:border-brand-gold/50 transition-colors"
-        >
-          <div className="flex items-center justify-between text-ink-muted">
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              Important Notifications
-            </span>
-            <Bell className="h-4 w-4 text-brand-gold-hover" />
-          </div>
-          <p className="font-display text-3xl font-bold text-ink-primary">
-            {data.important_notifications_count}
-          </p>
-          <p className="text-xs text-ink-secondary">Unread academic &amp; SOS alerts</p>
         </Link>
 
         <Link

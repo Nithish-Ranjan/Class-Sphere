@@ -13,7 +13,7 @@ import {
 export const timetableService = {
   async detectRecipients(params: {
     academic_year_id: number;
-    semester_id: number;
+    semester_id?: number;
     department_id: number;
     class_id: number;
     section_id: number;
@@ -84,7 +84,7 @@ export const timetableService = {
 
   async revalidateEntries(payload: {
     academic_year_id: number;
-    semester_id: number;
+    semester_id?: number;
     department_id: number;
     class_id: number;
     section_id: number;

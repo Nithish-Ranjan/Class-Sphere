@@ -15,6 +15,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { extractApiErrorMessage } from '@/services/api';
 import { studentService } from '@/services/studentService';
 import { StudentDashboardResponse } from '@/types';
+import { formatAcademicYear, formatClassSection } from '@/utils/formatters';
 
 export const StudentDashboardPage: React.FC = () => {
   const [data, setData] = useState<StudentDashboardResponse | null>(null);
@@ -71,9 +72,9 @@ export const StudentDashboardPage: React.FC = () => {
               <span className="font-mono font-semibold text-ink-primary">
                 {profile.student_code}
               </span>{' '}
-              • {profile.department_name} •{' '}
+              • {profile.department_name} • AY {formatAcademicYear(profile.academic_year_label)} •{' '}
               {profile.class_code && profile.section_name
-                ? `${profile.class_code} Section ${profile.section_name}`
+                ? formatClassSection(profile.class_code, profile.section_name)
                 : 'Class Unassigned'}
               {profile.batch ? ` • Batch ${profile.batch}` : ''}
             </p>

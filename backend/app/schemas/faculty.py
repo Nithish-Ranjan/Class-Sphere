@@ -10,7 +10,7 @@ class TeacherAssignmentInput(BaseModel):
     """Input payload for assigning a subject/class/section to a faculty member."""
 
     academic_year_id: int = Field(..., gt=0)
-    semester_id: int = Field(..., gt=0)
+    semester_id: Optional[int] = Field(default=None, gt=0)
     class_id: int = Field(..., gt=0)
     section_id: int = Field(..., gt=0)
     subject_name: str = Field(..., min_length=1, max_length=150)

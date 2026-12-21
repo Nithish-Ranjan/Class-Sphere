@@ -160,7 +160,7 @@ def _validate_and_build_assignments(
         subj_name = _validate_required_text(item.subject_name, "Subject name", min_len=1)
         subj_code = item.subject_code.strip().upper() if item.subject_code and item.subject_code.strip() else None
 
-        validate_academic_scope(
+        _yr, resolved_sem, _dept, _cls, _sec = validate_academic_scope(
             db,
             academic_year_id=item.academic_year_id,
             semester_id=item.semester_id,
@@ -171,7 +171,7 @@ def _validate_and_build_assignments(
 
         dedupe_key = (
             item.academic_year_id,
-            item.semester_id,
+            resolved_sem.id,
             item.class_id,
             item.section_id,
             subj_name.lower(),
@@ -179,14 +179,14 @@ def _validate_and_build_assignments(
         if dedupe_key in seen_keys:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Duplicate assignment for '{subj_name}' in the same class, section, and semester.",
+                detail=f"Duplicate assignment for '{subj_name}' in the same class and section.",
             )
         seen_keys.add(dedupe_key)
 
         validated_rows.append(
             {
                 "academic_year_id": item.academic_year_id,
-                "semester_id": item.semester_id,
+                "semester_id": resolved_sem.id,
                 "class_id": item.class_id,
                 "section_id": item.section_id,
                 "subject_name": subj_name,

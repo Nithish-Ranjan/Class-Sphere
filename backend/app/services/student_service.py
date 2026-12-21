@@ -29,6 +29,7 @@ from app.schemas.student import (
     StudentManagementActionResponse,
     StudentProfileOut,
     StudentReassignRequest,
+    StudentUpdateRequest,
 )
 from app.services.activity_service import record_activity
 
@@ -277,6 +278,90 @@ def get_student_detail(db: Session, *, actor_user: User, student_id: int) -> Stu
     _ensure_student_hod_scope(actor_user, student)
     counts = _attendance_record_counts_map(db, [student.id])
     return _serialize_student(student, counts.get(student.id, 0))
+
+
+def update_student_profile(
+    db: Session,
+    *,
+    actor_user: User,
+    student_id: int,
+    payload: StudentUpdateRequest,
+) -> StudentManagementActionResponse:
+    """Update a student's editable identity details without altering enrollment or attendance history."""
+    student = _load_student_full(db, student_id)
+    _ensure_student_hod_scope(actor_user, student)
+
+    if payload.full_name is not None:
+        cleaned_name = payload.full_name.strip()
+        if len(cleaned_name) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Full name must be at least 2 characters.",
+            )
+        student.user.full_name = cleaned_name
+
+    if payload.student_code is not None:
+        norm_code = payload.student_code.strip().upper()
+        if len(norm_code) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Student ID must be at least 2 characters.",
+            )
+        dup_code = db.execute(
+            select(StudentProfile.id).where(
+                func.upper(StudentProfile.student_code) == norm_code,
+                StudentProfile.id != student.id,
+            )
+        ).scalar_one_or_none()
+        if dup_code is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Student ID '{norm_code}' is already assigned to another student.",
+            )
+        student.student_code = norm_code
+
+    if payload.email is not None:
+        norm_email = payload.email.strip().lower()
+        if "@" not in norm_email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter a valid email address.",
+            )
+        dup_email = db.execute(
+            select(User.id).where(
+                func.lower(User.email) == norm_email,
+                User.id != student.user_id,
+            )
+        ).scalar_one_or_none()
+        if dup_email is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Email '{norm_email}' is already registered to another account.",
+            )
+        student.user.email = norm_email
+
+    if payload.batch is not None:
+        student.batch = payload.batch.strip().upper() if payload.batch.strip() else None
+
+    if payload.manual_attendance_only is not None:
+        student.manual_attendance_only = payload.manual_attendance_only
+
+    record_activity(
+        db,
+        actor_id=actor_user.id,
+        action="student_updated",
+        entity_type="student_profile",
+        entity_id=student.id,
+        summary=f"Updated profile details for {student.user.full_name} ({student.student_code}).",
+    )
+    db.commit()
+
+    refreshed = _load_student_full(db, student.id)
+    counts = _attendance_record_counts_map(db, [refreshed.id])
+    return StudentManagementActionResponse(
+        message=f"Updated profile details for {refreshed.user.full_name} ({refreshed.student_code}).",
+        student=_serialize_student(refreshed, counts.get(refreshed.id, 0)),
+    )
 
 
 def remove_student_from_class(

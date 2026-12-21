@@ -262,7 +262,7 @@ def validate_timetable_entries(
     db: Session,
     *,
     academic_year_id: int,
-    semester_id: int,
+    semester_id: Optional[int] = None,
     department_id: int,
     class_id: int,
     section_id: int,
@@ -300,6 +300,7 @@ def validate_timetable_entries(
             if r in row_issues:
                 row_issues[r].append(message)
 
+    resolved_semester_id: Optional[int] = semester_id
     try:
         _yr, _sem, _dept, _cls, _sec = validate_academic_scope(
             db,
@@ -309,8 +310,9 @@ def validate_timetable_entries(
             class_id=class_id,
             section_id=section_id,
         )
+        resolved_semester_id = _sem.id
     except Exception as exc:
-        detail = getattr(exc, "detail", "Invalid academic year, semester, department, class, or section.")
+        detail = getattr(exc, "detail", "Invalid academic year, department, class, or section.")
         add_issue(
             critical_conflicts,
             code="INVALID_ACADEMIC_SCOPE",
@@ -335,7 +337,7 @@ def validate_timetable_entries(
         db.execute(
             select(TeacherAssignment).where(
                 TeacherAssignment.academic_year_id == academic_year_id,
-                TeacherAssignment.semester_id == semester_id,
+                TeacherAssignment.semester_id == resolved_semester_id,
                 TeacherAssignment.class_id == class_id,
                 TeacherAssignment.section_id == section_id,
             )
@@ -378,7 +380,7 @@ def validate_timetable_entries(
             )
             .where(
                 Timetable.academic_year_id == academic_year_id,
-                Timetable.semester_id == semester_id,
+                Timetable.semester_id == resolved_semester_id,
                 ~((Timetable.class_id == class_id) & (Timetable.section_id == section_id)),
             )
         ).all()

@@ -67,6 +67,16 @@ class StudentReassignRequest(BaseModel):
     batch: Optional[str] = Field(default=None, max_length=40)
 
 
+class StudentUpdateRequest(BaseModel):
+    """HOD payload to edit a student's profile details without altering enrollment or history."""
+
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=150)
+    student_code: Optional[str] = Field(default=None, min_length=2, max_length=50)
+    email: Optional[str] = Field(default=None, min_length=5, max_length=255)
+    batch: Optional[str] = Field(default=None, max_length=40)
+    manual_attendance_only: Optional[bool] = None
+
+
 class StudentStatusUpdateRequest(BaseModel):
     """HOD payload to activate or deactivate a student account without deleting historical records."""
 

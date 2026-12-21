@@ -24,6 +24,7 @@ import {
   AttendanceSessionDetail,
   FacultyTimetableResponse,
 } from '@/types';
+import { formatClassLabel, formatClassSection, formatSectionLabel } from '@/utils/formatters';
 
 function statusBadgeTone(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
   if (status === 'present') return 'success';
@@ -32,17 +33,11 @@ function statusBadgeTone(status: string): 'success' | 'warning' | 'danger' | 'ne
   return 'neutral';
 }
 
-function statusLabel(status: string, classroomUploaded = false): string {
+function statusLabel(status: string): string {
   if (status === 'present') return 'PRESENT';
-  if (status === 'not_sure') return 'NOT SURE — MANUAL REVIEW';
+  if (status === 'not_sure') return 'NOT SURE';
   if (status === 'absent') return 'ABSENT';
-  return classroomUploaded ? 'PENDING ABSENCE' : 'PENDING';
-}
-
-function enrollmentLabel(rec: AttendanceRecord): string {
-  if (rec.manual_attendance_only) return 'Manual Alternative';
-  if (rec.face_enrollment_status === 'enrolled') return 'Reference Enrolled';
-  return 'Not Enrolled';
+  return 'PENDING';
 }
 
 export const FacultyAttendancePage: React.FC = () => {
@@ -146,7 +141,10 @@ export const FacultyAttendancePage: React.FC = () => {
       const updatedList = await attendanceService.listFacultySessions();
       setSessions(updatedList);
       setActionMessage(
-        `Attendance session opened for ${created.subject_name} (${created.class_code} • ${created.section_name}). Capture or upload a classroom photograph to match registered students.`
+        `Attendance session opened for ${created.subject_name} (${formatClassSection(
+          created.class_code || created.class_name,
+          created.section_name
+        )}). Capture or upload a classroom photograph to detect and mark attendance automatically.`
       );
     } catch (err) {
       setActionError(extractApiErrorMessage(err, 'Unable to start attendance session.'));
@@ -310,14 +308,15 @@ export const FacultyAttendancePage: React.FC = () => {
             >
               {timetable.slots.map((s) => (
                 <option key={`slot:${s.entry_id}`} value={`slot:${s.entry_id}`}>
-                  {s.day_of_week} {s.start_time}–{s.end_time} • {s.subject_name} ({s.class_code}{' '}
-                  {s.section_name}
+                  {s.day_of_week} {s.start_time}–{s.end_time} • {s.subject_name} (
+                  {formatClassSection(s.class_code || s.class_name, s.section_name)}
                   {s.batch ? ` • Batch ${s.batch}` : ''})
                 </option>
               ))}
               {timetable.assignments.map((a) => (
                 <option key={`assign:${a.assignment_id}`} value={`assign:${a.assignment_id}`}>
-                  Assignment: {a.subject_name} ({a.class_code} • {a.section_name} —{' '}
+                  Assignment: {a.subject_name} (
+                  {formatClassSection(a.class_code || a.class_name, a.section_name)} —{' '}
                   {a.student_count} student(s))
                 </option>
               ))}
@@ -402,12 +401,12 @@ export const FacultyAttendancePage: React.FC = () => {
                       </StatusBadge>
                     </div>
                     <p className="text-ink-secondary mt-0.5">
-                      {s.class_code} • {s.section_name}
+                      {formatClassSection(s.class_code || s.class_name, s.section_name)}
                       {s.batch ? ` [${s.batch}]` : ''} • {s.session_date}
                     </p>
                     <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                      P:{s.present_count} | NS:{s.not_sure_count} | A:{s.absent_count} | Pend:
-                      {s.pending_count}
+                      P:{s.present_count} | A:{s.absent_count} | NS:{s.not_sure_count} | Unid:
+                      {s.unidentified_faces_count ?? 0}
                     </p>
                   </button>
                 </li>
@@ -437,7 +436,10 @@ export const FacultyAttendancePage: React.FC = () => {
                     </StatusBadge>
                   </div>
                   <p className="text-xs text-ink-secondary mt-0.5">
-                    {activeSession.class_name} • {activeSession.section_name}
+                    {formatClassSection(
+                      activeSession.class_code || activeSession.class_name,
+                      activeSession.section_name
+                    )}
                     {activeSession.batch ? ` • Batch ${activeSession.batch}` : ''} •{' '}
                     {activeSession.session_date}
                   </p>
@@ -518,35 +520,40 @@ export const FacultyAttendancePage: React.FC = () => {
                 </div>
               )}
 
-              {/* Simple Attendance Summary Strip */}
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-xs">
+              {/* Simple Attendance Summary Strip (Unidentified Faces Separated) */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 text-xs">
                 <div className="rounded-control border border-border-subtle bg-surface-elevated/45 px-3 py-2">
-                  <p className="text-[11px] uppercase tracking-wider text-ink-muted">Roster</p>
+                  <p className="text-[10px] uppercase tracking-wider text-ink-muted">Registered</p>
                   <p className="font-display text-lg font-bold text-ink-primary">
                     {activeSession.total_students}
                   </p>
                 </div>
                 <div className="rounded-control border border-status-success/25 bg-status-success-bg px-3 py-2">
-                  <p className="text-[11px] uppercase tracking-wider text-status-success">Present</p>
+                  <p className="text-[10px] uppercase tracking-wider text-status-success">Present</p>
                   <p className="font-display text-lg font-bold text-status-success">
                     {activeSession.present_count}
                   </p>
                 </div>
+                <div className="rounded-control border border-status-danger/25 bg-status-danger-bg px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-wider text-status-danger">Absent</p>
+                  <p className="font-display text-lg font-bold text-status-danger">
+                    {activeSession.absent_count}
+                  </p>
+                </div>
                 <div className="rounded-control border border-status-warning/25 bg-status-warning-bg px-3 py-2">
-                  <p className="text-[11px] uppercase tracking-wider text-status-warning">Not Sure</p>
+                  <p className="text-[10px] uppercase tracking-wider text-status-warning">Not Sure</p>
                   <p className="font-display text-lg font-bold text-status-warning">
                     {activeSession.not_sure_count}
                   </p>
                 </div>
-                <div className="rounded-control border border-border-subtle bg-surface-elevated/45 px-3 py-2">
-                  <p className="text-[11px] uppercase tracking-wider text-ink-muted">
-                    {activeSession.status === 'open' ? 'Pending' : 'Absent'}
+                <div className="rounded-control border border-border-strong bg-surface-muted/40 px-3 py-2 col-span-2 sm:col-span-1">
+                  <p className="text-[10px] uppercase tracking-wider text-ink-secondary">
+                    Unidentified
                   </p>
                   <p className="font-display text-lg font-bold text-ink-primary">
-                    {activeSession.status === 'open'
-                      ? activeSession.pending_count
-                      : activeSession.absent_count}
+                    {activeSession.unidentified_faces_count ?? 0}
                   </p>
+                  <p className="text-[10px] text-ink-muted">Separate from roster</p>
                 </div>
               </div>
 
@@ -596,24 +603,23 @@ export const FacultyAttendancePage: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="font-semibold text-ink-primary">{rec.student_name}</p>
-                        <p className="font-mono text-[11px] text-ink-muted">
-                          {rec.student_code}
-                          {rec.batch ? ` • ${rec.batch}` : ''}
-                        </p>
+                        <p className="font-mono text-[11px] text-ink-muted">{rec.student_code}</p>
                       </div>
                       <StatusBadge tone={statusBadgeTone(rec.final_status)}>
-                        {statusLabel(rec.final_status, activeSession.classroom_photo_uploaded)}
+                        {statusLabel(rec.final_status)}
                       </StatusBadge>
                     </div>
                     <div className="grid grid-cols-2 gap-2 rounded bg-surface p-2 border border-border-subtle/70">
                       <div>
-                        <p className="text-[10px] uppercase text-ink-muted">Enrollment</p>
-                        <p className="font-medium text-ink-primary">{enrollmentLabel(rec)}</p>
+                        <p className="text-[10px] uppercase text-ink-muted">Class</p>
+                        <p className="font-medium text-ink-primary">
+                          {formatClassLabel(activeSession.class_code || activeSession.class_name)}
+                        </p>
                       </div>
                       <div>
-                        <p className="text-[10px] uppercase text-ink-muted">Classroom Match</p>
-                        <p className="capitalize font-medium text-ink-primary">
-                          {rec.classroom_verification_status.replace('_', ' ')}
+                        <p className="text-[10px] uppercase text-ink-muted">Section</p>
+                        <p className="font-medium text-ink-primary">
+                          {formatSectionLabel(activeSession.section_name)}
                         </p>
                       </div>
                     </div>
@@ -624,9 +630,7 @@ export const FacultyAttendancePage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setReviewingRecord(rec);
-                        setReviewStatus(
-                          rec.final_status === 'absent' ? 'absent' : 'present'
-                        );
+                        setReviewStatus(rec.final_status === 'absent' ? 'absent' : 'present');
                         setReviewReason(rec.correction_reason || '');
                       }}
                       className="btn-secondary w-full py-2 text-xs"
@@ -642,45 +646,32 @@ export const FacultyAttendancePage: React.FC = () => {
                 <table className="min-w-full divide-y divide-border-subtle text-xs">
                   <thead className="bg-surface-elevated text-left text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
                     <tr>
-                      <th className="px-3 py-2.5">Student</th>
-                      <th className="px-3 py-2.5">Enrollment</th>
-                      <th className="px-3 py-2.5">Classroom Match</th>
-                      <th className="px-3 py-2.5">Final Status</th>
+                      <th className="px-3 py-2.5">Student Name</th>
+                      <th className="px-3 py-2.5">Student ID</th>
+                      <th className="px-3 py-2.5">Class</th>
+                      <th className="px-3 py-2.5">Section</th>
+                      <th className="px-3 py-2.5">Attendance Status</th>
                       <th className="px-3 py-2.5 text-right">Manual Review</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle bg-surface">
                     {activeSession.records.map((rec) => (
                       <tr key={rec.id}>
-                        <td className="px-3 py-2.5">
-                          <p className="font-semibold text-ink-primary">{rec.student_name}</p>
-                          <p className="font-mono text-[11px] text-ink-muted">
-                            {rec.student_code}
-                            {rec.batch ? ` • ${rec.batch}` : ''}
-                          </p>
+                        <td className="px-3 py-2.5 font-semibold text-ink-primary">
+                          {rec.student_name}
                         </td>
-
-                        <td className="px-3 py-2.5">
-                          <span className="font-medium text-ink-primary">
-                            {enrollmentLabel(rec)}
-                          </span>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-ink-secondary whitespace-nowrap">
+                          {rec.student_code}
                         </td>
-
-                        <td className="px-3 py-2.5">
-                          <span className="capitalize font-medium text-ink-primary">
-                            {rec.classroom_verification_status.replace('_', ' ')}
-                          </span>
-                          {rec.calibrated_confidence_pct !== null &&
-                            rec.calibrated_confidence_pct !== undefined && (
-                              <p className="text-[11px] text-ink-secondary">
-                                {rec.calibrated_confidence_pct.toFixed(1)}% calibrated
-                              </p>
-                            )}
+                        <td className="px-3 py-2.5 text-ink-secondary whitespace-nowrap">
+                          {formatClassLabel(activeSession.class_code || activeSession.class_name)}
                         </td>
-
+                        <td className="px-3 py-2.5 text-ink-secondary whitespace-nowrap">
+                          {formatSectionLabel(activeSession.section_name)}
+                        </td>
                         <td className="px-3 py-2.5 space-y-1">
                           <StatusBadge tone={statusBadgeTone(rec.final_status)}>
-                            {statusLabel(rec.final_status, activeSession.classroom_photo_uploaded)}
+                            {statusLabel(rec.final_status)}
                           </StatusBadge>
                           {rec.decision_notes && (
                             <p className="text-[11px] text-ink-muted">{rec.decision_notes}</p>
@@ -691,15 +682,12 @@ export const FacultyAttendancePage: React.FC = () => {
                             </p>
                           )}
                         </td>
-
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => {
                               setReviewingRecord(rec);
-                              setReviewStatus(
-                                rec.final_status === 'absent' ? 'absent' : 'present'
-                              );
+                              setReviewStatus(rec.final_status === 'absent' ? 'absent' : 'present');
                               setReviewReason(rec.correction_reason || '');
                             }}
                             className="btn-secondary px-2.5 py-1 text-[11px]"

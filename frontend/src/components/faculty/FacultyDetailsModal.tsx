@@ -166,21 +166,22 @@ export const FacultyDetailsModal: React.FC<FacultyDetailsModalProps> = ({
                     <tr>
                       <th className="px-3 py-2">Class &amp; Section</th>
                       <th className="px-3 py-2">Subject</th>
-                      <th className="px-3 py-2">Term</th>
+                      <th className="px-3 py-2">Academic Year</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle bg-surface">
                     {teacher.assignments.map((a) => (
                       <tr key={a.id}>
                         <td className="px-3 py-2 font-semibold text-ink-primary">
-                          {a.class_name} ({a.class_code}) • {a.section_name}
+                          Class {a.class_code} -{' '}
+                          {a.section_name.startsWith('Section') ? a.section_name : `Section ${a.section_name}`}
                         </td>
                         <td className="px-3 py-2 text-ink-secondary">
                           {a.subject_name}
                           {a.subject_code ? ` (${a.subject_code})` : ''}
                         </td>
                         <td className="px-3 py-2 text-ink-muted">
-                          {a.academic_year_label} • {a.semester_name}
+                          {a.academic_year_label.replace(/-/g, '–')}
                         </td>
                       </tr>
                     ))}

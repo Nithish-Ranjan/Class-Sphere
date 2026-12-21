@@ -10,6 +10,7 @@ import {
   StudentManagementActionResponse,
   StudentProfile,
   StudentReassignPayload,
+  StudentUpdatePayload,
 } from '@/types';
 
 export const studentService = {
@@ -25,6 +26,17 @@ export const studentService = {
 
   async getDetail(studentId: number): Promise<StudentProfile> {
     const response = await apiClient.get<StudentProfile>(`/students/${studentId}`);
+    return response.data;
+  },
+
+  async update(
+    studentId: number,
+    payload: StudentUpdatePayload
+  ): Promise<StudentManagementActionResponse> {
+    const response = await apiClient.patch<StudentManagementActionResponse>(
+      `/students/${studentId}`,
+      payload
+    );
     return response.data;
   },
 
